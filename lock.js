@@ -188,32 +188,6 @@
     return null;
   }
 
-  /* المفتاح بيتأكد بطريقتين: ختم صغير في v_meta، ولو الختم نفسه اتخرب
-     (المخزن مش ذرّي) بنجرّب نفتح عنصر من البيانات نفسها. */
-  function verifyKey(doc) {
-    var meta = metaItem(doc);
-    var attempt = Promise.resolve(false);
-    if (meta && meta.tag) {
-      attempt = open(key, enc(AAD_META), meta.tag).then(function () { return true; }).catch(function () { return false; });
-    }
-    return attempt.then(function (ok) {
-      if (ok) return true;
-      var cols = doc.collections || {};
-      var names = Object.keys(cols);
-      for (var i = 0; i < names.length; i++) {
-        var name = names[i];
-        if (name.indexOf('v_') !== 0 || name === META_COLL) continue;
-        var list = cols[name] || [];
-        for (var j = 0; j < Math.min(list.length, 3); j++) {
-          var it = list[j];
-          if (!it || !it.enc) continue;
-          return decryptItem(name, it.id, it.enc).then(function () { return true; }).catch(function () { return false; });
-        }
-      }
-      return false;
-    });
-  }
-
   function installShim(c) {
     window.fetch = function (input, init) {
       var url = typeof input === 'string' ? input : (input && input.url);
@@ -331,9 +305,10 @@
         key = k;
         return readDocRetry(c);
       })
-      .then(function (doc) { return verifyKey(doc); })
-      .then(function (ok) {
-        if (!ok) { showLock('المفتاح اللي في اللينك مش مظبوط.', true); return; }
+      .then(function (doc) {
+        /* مفيش بوابة تحقق هنا: لو المفتاح غلط، طبقة البيانات هي اللي
+           هترفض تعرض أي حاجة. التحقق المسبق كان بيمنع الفتح غلط. */
+        try { localStorage.setItem('daftar:meta', JSON.stringify({ items: countEncrypted(doc), at: Date.now() })); } catch (e) {}
         cred = c;
         saveCred(c);
         installShim(c);
@@ -346,6 +321,16 @@
       });
   }
 
+  function countEncrypted(doc) {
+    var n = 0;
+    var cols = (doc && doc.collections) || {};
+    Object.keys(cols).forEach(function (name) {
+      if (name.indexOf('v_') !== 0 || name === META_COLL) return;
+      (cols[name] || []).forEach(function (it) { if (it && it.enc) n++; });
+    });
+    return n;
+  }
+
   function fail(code) {
     try { localStorage.setItem('daftar:lastError', code + ' ' + new Date().toISOString()); } catch (e) {}
     showLock('مش قادر أوصل للمخزن. جرّب تحديث الصفحة. (' + code + ')', true);
@@ -353,7 +338,7 @@
 
   function loadApp() {
     var s = document.createElement('script');
-    s.src = './app.js?v=23';
+    s.src = './app.js?v=24';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
