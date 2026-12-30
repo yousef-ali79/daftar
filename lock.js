@@ -31,6 +31,7 @@
   var key = null;
   var cred = null;
   var unlocked = false;
+  var verified = false;
 
   document.documentElement.classList.add('locked');
   injectStyles();
@@ -279,6 +280,12 @@
     var ops = null;
     var job = Promise.resolve();
 
+    /* مفيش كتابة من غير مفتاح متأكد: ده اللي بيمنع أي جهاز بمفتاح
+       غلط إنه يكتب فوق البيانات. */
+    if (q && !verified) {
+      return Promise.resolve(new Response(JSON.stringify({ ok: false, error: 'unverified' }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    }
+
     if (q) {
       job = Promise.resolve().then(function () {
         var payload = JSON.parse(q);
@@ -384,56 +391,52 @@
       .then(function (both) {
         var storedCred = mergeCred(both[0], both[1]);
         cred = mergeCred(fromHash, storedCred);
-        if (!cred) { showLock('', false); return; }
+        if (!cred || !cred.k) { showLock('', false); return; }
+        tryOpen(cred.k);
+      });
+  }
 
-        deriveKey(cred.k)
-          .then(function (k) {
-            key = k;
-            return fetchDocRetry(cred);
-          })
-          .then(function (doc) {
-            return keyWorks(doc).then(function (ok) {
-              if (ok) {
-                saveCred(cred);
-                installShim(cred);
-                window.__STORE = { url: cred.u, token: cred.t || '' };
-                return decryptDoc(doc).then(function (full) {
-                  if (full && full.ok) cacheState(full.collections);
-                  loadApp();
-                });
-              }
-              /* المفتاح المحفوظ مش بيفك البيانات. لو اللينك فيه مفتاح،
-                 المشكلة في المحفوظ — نمسحه ونطلب اللينك تاني. */
-              if (!fromHash) {
-                try { localStorage.removeItem(LS); } catch (e) {}
-                idbSet('cred', null);
-                showLock('المفتاح المحفوظ على الجهاز مش مظبوط. افتح اللينك تاني مرة واحدة.', true);
-                return;
-              }
-              showLock('المفتاح اللي في اللينك مش مظبوط.', true);
-            });
-          })
-          .catch(function () {
-            /* المخزن ما وصلش. لو عندنا نسخة سابقة نعرضها بتحذير،
-               وإلا شاشة قفل — عمرنا ما بنعرض دفتر فاضي. */
-            return idbGet('state').then(function (cached) {
-              var hasCache = cached && COLLS.some(function (k) { return (cached[k] || []).length > 0; });
-              if (hasCache) {
-                try { localStorage.setItem(APP_STATE, JSON.stringify(cached)); } catch (e) {}
-                installShim(cred);
-                window.__STORE = { url: cred.u, token: cred.t || '' };
-                loadApp(true);
-                return;
-              }
-              showLock('مش قادر أوصل للمخزن. جرّب تحديث الصفحة.', true);
-            });
+  /* كلمة السر هي المفتاح. بتتكتب مرة على كل جهاز، والجهاز بيفضل فاكرها. */
+  function tryOpen(pass) {
+    cred = { k: pass, u: (cred && cred.u) || DEFAULT_STORE.u, t: (cred && cred.t) || DEFAULT_STORE.t };
+    deriveKey(pass)
+      .then(function (k) {
+        key = k;
+        return fetchDocRetry(cred);
+      })
+      .then(function (doc) {
+        return keyWorks(doc).then(function (ok) {
+          if (!ok) { showLock('كلمة السر مش مظبوطة.', true); return; }
+          verified = true;
+          saveCred(cred);
+          installShim(cred);
+          window.__STORE = { url: cred.u, token: cred.t || '' };
+          return decryptDoc(doc).then(function (full) {
+            if (full && full.ok) cacheState(full.collections);
+            loadApp();
           });
+        });
+      })
+      .catch(function () {
+        /* المخزن ما وصلش: نعرض آخر نسخة محفوظة بتحذير، وإلا شاشة القفل.
+           عمرنا ما بنعرض دفتر فاضي. */
+        return idbGet('state').then(function (cached) {
+          var hasCache = cached && COLLS.some(function (k) { return (cached[k] || []).length > 0; });
+          if (hasCache) {
+            try { localStorage.setItem(APP_STATE, JSON.stringify(cached)); } catch (e) {}
+            installShim(cred);
+            window.__STORE = { url: cred.u, token: cred.t || '' };
+            loadApp(true);
+            return;
+          }
+          showLock('مش قادر أوصل للمخزن. جرّب تحديث الصفحة.', true);
+        });
       });
   }
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=25';
+    s.src = './app.js?v=26';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
@@ -509,10 +512,10 @@
     mark.textContent = 'ي';
 
     var h1 = document.createElement('h1');
-    h1.textContent = 'الصفحة دي مقفولة';
+    h1.textContent = 'اكتب كلمة السر';
 
     var p = document.createElement('p');
-    p.textContent = 'دفتر يوسف بيفتح باللينك بس. اللينك فيه المفتاح، ومن غيره مفيش حاجة بتظهر هنا — ولا حلقة، ولا كتاب، ولا ملاحظة.';
+    p.textContent = 'الدفتر مشفّر. كلمة السر هي المفتاح: من غيرها مفيش حاجة بتظهر هنا — ولا حلقة، ولا كتاب، ولا ملاحظة.';
 
     var err = document.createElement('p');
     err.className = 'lock-err';
@@ -520,12 +523,13 @@
 
     var form = document.createElement('form');
     var input = document.createElement('input');
-    input.type = 'text';
-    input.placeholder = 'الصق اللينك هنا';
+    input.type = 'password';
+    input.placeholder = 'كلمة السر';
     input.autocapitalize = 'off';
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.setAttribute('aria-label', 'اللينك');
+    input.setAttribute('aria-label', 'كلمة السر');
+    input.dir = 'ltr';
     var btn = document.createElement('button');
     btn.type = 'submit';
     btn.textContent = 'افتح';
@@ -534,28 +538,20 @@
 
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
-      var raw = (input.value || '').trim();
-      if (!raw) return;
-      var hash = raw.indexOf('#') >= 0 ? raw.slice(raw.indexOf('#') + 1) : raw.replace(/^#/, '');
-      var got = {};
-      hash.split('&').forEach(function (pair) {
-        var i = pair.indexOf('=');
-        if (i < 0) return;
-        try { got[pair.slice(0, i)] = decodeURIComponent(pair.slice(i + 1)).replace(/[\s\u200e\u200f]+/g, ''); } catch (e) {}
-      });
-      if (!got.k) {
-        err.textContent = 'ده مش لينك دفتر يوسف.';
-        return;
-      }
-      location.hash = 'k=' + encodeURIComponent(got.k);
-      location.reload();
+      var pass = (input.value || '').trim();
+      if (!pass) return;
+      btn.disabled = true;
+      btn.textContent = 'بيفتح…';
+      err.textContent = '';
+      tryOpen(pass);
+      setTimeout(function () { btn.disabled = false; btn.textContent = 'افتح'; }, 6000);
     });
 
     var note = document.createElement('p');
     note.className = 'lock-note';
     note.textContent = isError
-      ? 'لو اللينك صح وبرضه ظهرت الرسالة دي، يمكن النت قطع. جرّب تحديث الصفحة.'
-      : 'لو فتحت من أيقونة الشاشة الرئيسية، الصق اللينك هنا مرة واحدة وخلاص.';
+      ? 'لو كلمة السر صح وبرضه ظهرت الرسالة دي، يمكن النت قطع. جرّب تحديث الصفحة.'
+      : 'اكتب كلمة السر مرة واحدة على كل جهاز. الجهاز بيفضلها فاكرها بعد كده، وأيقونة الشاشة الرئيسية بتفتح على طول.';
 
     card.appendChild(mark);
     card.appendChild(h1);
@@ -589,14 +585,14 @@
     panel.className = 'dfr-panel';
 
     var h2 = document.createElement('h2');
-    h2.textContent = 'اللينك والمفتاح';
+    h2.textContent = 'كلمة السر';
 
     var p = document.createElement('p');
-    p.textContent = 'اللينك ده هو المفتاح. اللي معاه بيفتح الدفتر، ومحدش تاني — ولا من غير اللينك ده حاجة بتظهر.';
+    p.textContent = 'دي كلمة السر اللي بتفتح الدفتر. اكتبها مرة واحدة على أي جهاز جديد، والجهاز هيفضلها فاكرها.';
 
     var linkBox = document.createElement('div');
     linkBox.className = 'dfr-link';
-    linkBox.textContent = buildLink(cred);
+    linkBox.textContent = (cred && cred.k) || '';
 
     var rows = document.createElement('div');
     rows.className = 'dfr-row';
@@ -604,10 +600,10 @@
     var copyBtn = document.createElement('button');
     copyBtn.className = 'gold';
     copyBtn.type = 'button';
-    copyBtn.textContent = 'انسخ اللينك';
+    copyBtn.textContent = 'انسخ كلمة السر';
     copyBtn.addEventListener('click', function () {
-      var link = buildLink(cred);
-      var done = function () { copyBtn.textContent = 'اتنسخ ✓'; setTimeout(function () { copyBtn.textContent = 'انسخ اللينك'; }, 1800); };
+      var link = (cred && cred.k) || '';
+      var done = function () { copyBtn.textContent = 'اتنسخت ✓'; setTimeout(function () { copyBtn.textContent = 'انسخ كلمة السر'; }, 1800); };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(link).then(done, function () { fallbackCopy(link); done(); });
       } else { fallbackCopy(link); done(); }
@@ -615,10 +611,12 @@
 
     var changeBtn = document.createElement('button');
     changeBtn.type = 'button';
-    changeBtn.textContent = 'غيّر المفتاح (اللينك القديم يبقى ميت)';
+    changeBtn.textContent = 'غيّر كلمة السر (القديمة تبقى ميتة)';
     changeBtn.addEventListener('click', function () {
-      if (!confirm('هعمل مفتاح جديد وأعيد تشفير كل حاجة. كل لينك قديم مش هيفتح الدفتر بعد كده. أكمل؟')) return;
-      changeKey(changeBtn, linkBox);
+      var fresh = (window.prompt('اكتب كلمة السر الجديدة (١٠ حروف على الأقل). هعيد تشفير كل حاجة بيها، والقديمة مش هتفتح تاني.') || '').trim();
+      if (!fresh) return;
+      if (fresh.length < 10) { window.alert('كلمة السر قصيرة. ١٠ حروف على الأقل.'); return; }
+      changeKey(changeBtn, linkBox, fresh);
     });
 
     var forgetBtn = document.createElement('button');
@@ -664,11 +662,10 @@
     ta.remove();
   }
 
-  function changeKey(btn, linkBox) {
+  function changeKey(btn, linkBox, fresh) {
     btn.disabled = true;
     btn.textContent = 'بيتغيّر… (ممكن ياخد دقيقة)';
     var oldKey = key;
-    var fresh = randomKey();
     var freshKey = null;
 
     deriveKey(fresh)
@@ -684,9 +681,8 @@
         key = freshKey;
         cred = { k: fresh, u: cred.u, t: cred.t };
         saveCred(cred);
-        location.hash = 'k=' + encodeURIComponent(cred.k);
-        if (linkBox) linkBox.textContent = buildLink(cred);
-        btn.textContent = 'المفتاح اتغير ✓ — انسخ اللينك الجديد';
+        if (linkBox) linkBox.textContent = cred.k;
+        btn.textContent = 'اتغيرت ✓ — اكتبها على أجهزتك';
         btn.disabled = false;
       })
       .catch(function () {
