@@ -1,0 +1,541 @@
+/* ============================================================
+   دفتر يوسف — القفل
+   اللينك هو المفتاح: المفتاح بيمشي في الجزء اللي بعد # في اللينك،
+   وعمره ما بيتبعت لسيرفر ولا بيتكتب في الكود. المخزن بيحتفظ
+   ببيانات مشفّرة، ومفتاحها جوه اللينك بس.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var LS = 'daftar:key';
+  var META_COLL = 'v_meta';
+  var META_ID = 'check';
+  var AAD_META = 'daftar-meta';
+  var ITER = 310000;
+
+  var rawFetch = window.fetch.bind(window);
+  var masterRaw = null;      // Uint8Array of the master key
+  var masterKey = null;      // CryptoKey
+  var cred = null;
+  var unlocked = false;
+
+  document.documentElement.classList.add('locked');
+  injectStyles();
+
+  var fromHash = readHash();
+  var stored = readStored();
+  cred = mergeCred(fromHash, stored);
+
+  if (!cred || !cred.k || !cred.u) {
+    showLock('', false);
+  } else {
+    boot(cred);
+  }
+
+  /* ---------- helpers ---------- */
+
+  function enc(s) { return new TextEncoder().encode(s); }
+  function dec(b) { return new TextDecoder().decode(b); }
+
+  function b64(buf) {
+    var bytes = new Uint8Array(buf), s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s);
+  }
+
+  function unb64(str) {
+    var s = atob(str), out = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+  }
+
+  function randomKey() {
+    var alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    var out = '';
+    var buf = new Uint8Array(32);
+    crypto.getRandomValues(buf);
+    for (var i = 0; i < buf.length; i++) out += alphabet[buf[i] % alphabet.length];
+    return out;
+  }
+
+  function readHash() {
+    var h = (location.hash || '').replace(/^#/, '');
+    if (!h) return null;
+    var out = {};
+    h.split('&').forEach(function (p) {
+      var i = p.indexOf('=');
+      if (i < 0) return;
+      try {
+        out[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1));
+      } catch (e) {}
+    });
+    return out && out.k ? out : null;
+  }
+
+  function readStored() {
+    try {
+      var raw = localStorage.getItem(LS);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function mergeCred(a, b) {
+    if (!a && !b) return null;
+    var out = {};
+    ['k', 'u', 't'].forEach(function (f) {
+      out[f] = (a && a[f]) || (b && b[f]) || '';
+    });
+    return out.k ? out : null;
+  }
+
+  function saveCred(c) {
+    try { localStorage.setItem(LS, JSON.stringify(c)); } catch (e) {}
+  }
+
+  function buildLink(c) {
+    return location.origin + location.pathname + '#k=' + encodeURIComponent(c.k) +
+      '&u=' + encodeURIComponent(c.u) + '&t=' + encodeURIComponent(c.t || '');
+  }
+
+  /* ---------- crypto ---------- */
+
+  function derivePassKey(pass) {
+    return crypto.subtle.digest('SHA-256', enc('daftar-yousef|' + pass)).then(function (digest) {
+      var salt = new Uint8Array(digest).slice(0, 16);
+      return crypto.subtle.importKey('raw', enc(pass), 'PBKDF2', false, ['deriveKey']).then(function (base) {
+        return crypto.subtle.deriveKey(
+          { name: 'PBKDF2', salt: salt, iterations: ITER, hash: 'SHA-256' },
+          base,
+          { name: 'AES-GCM', length: 256 },
+          false,
+          ['encrypt', 'decrypt']
+        );
+      });
+    });
+  }
+
+  function wrapMaster(passKey, raw) {
+    var iv = new Uint8Array(12);
+    crypto.getRandomValues(iv);
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: enc(AAD_META) }, passKey, raw)
+      .then(function (ct) {
+        var out = new Uint8Array(iv.length + ct.byteLength);
+        out.set(iv, 0);
+        out.set(new Uint8Array(ct), iv.length);
+        return b64(out);
+      });
+  }
+
+  function unwrapMaster(passKey, item) {
+    try {
+      var all = unb64(item.wrap);
+      var iv = all.slice(0, 12);
+      var ct = all.slice(12);
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv, additionalData: enc(AAD_META) }, passKey, ct)
+        .then(function (raw) { return new Uint8Array(raw); })
+        .catch(function () { return null; });
+    } catch (e) { return Promise.resolve(null); }
+  }
+
+  function itemAad(coll, id) { return enc(coll + '|' + id); }
+
+  function encryptItem(coll, id, props) {
+    var iv = new Uint8Array(12);
+    crypto.getRandomValues(iv);
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv, additionalData: itemAad(coll, id) }, masterKey, enc(JSON.stringify(props)))
+      .then(function (ct) {
+        var out = new Uint8Array(iv.length + ct.byteLength);
+        out.set(iv, 0);
+        out.set(new Uint8Array(ct), iv.length);
+        return b64(out);
+      });
+  }
+
+  function decryptItem(coll, id, payload) {
+    var all = unb64(payload);
+    var iv = all.slice(0, 12);
+    var ct = all.slice(12);
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv, additionalData: itemAad(coll, id) }, masterKey, ct)
+      .then(function (raw) { return JSON.parse(dec(raw)); });
+  }
+
+  /* ---------- المخزن ---------- */
+
+  function storeUrl(c, ops) {
+    var u = c.u + '?t=' + encodeURIComponent(c.t || '') + '&n=' + Date.now();
+    if (ops) u += '&q=' + encodeURIComponent(JSON.stringify({ ops: ops }));
+    return u;
+  }
+
+  function readMeta(c) {
+    return rawFetch(storeUrl(c, null), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (doc) {
+        if (!doc || !doc.ok) throw new Error('store');
+        var list = (doc.collections || {})[META_COLL] || [];
+        for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === META_ID) return list[i];
+        return null;
+      });
+  }
+
+  function installShim(c) {
+    window.fetch = function (input, init) {
+      var url = typeof input === 'string' ? input : (input && input.url);
+      if (!url || String(url).indexOf(c.u) !== 0) return rawFetch(input, init);
+      return handle(url, init);
+    };
+  }
+
+  function handle(url, init) {
+    var u;
+    try { u = new URL(url); } catch (e) { return rawFetch(url, init); }
+    var q = u.searchParams.get('q');
+    var job = Promise.resolve();
+
+    if (q) {
+      job = Promise.resolve().then(function () {
+        var payload = JSON.parse(q);
+        var ops = (payload && payload.ops) || [];
+        var chain = Promise.resolve();
+        ops.forEach(function (op) {
+          chain = chain.then(function () {
+            op.c = 'v_' + op.c;
+            if (op.op === 'add' || op.op === 'update') {
+              var props = {};
+              for (var k in op.props) if (k !== 'id' && Object.prototype.hasOwnProperty.call(op.props, k)) props[k] = op.props[k];
+              return encryptItem(op.c, op.id, props).then(function (payloadStr) {
+                op.props = { enc: payloadStr };
+              });
+            }
+          });
+        });
+        return chain.then(function () {
+          payload.ops = ops;
+          u.searchParams.set('q', JSON.stringify(payload));
+        });
+      });
+    }
+
+    return job
+      .then(function () { return rawFetch(u.toString(), init); })
+      .then(function (res) { return res.json(); })
+      .then(function (doc) { return decryptDoc(doc); })
+      .then(function (out) { return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } }); })
+      .catch(function () {
+        return new Response(JSON.stringify({ ok: false, error: 'offline' }), { status: 200, headers: { 'content-type': 'application/json' } });
+      });
+  }
+
+  function decryptDoc(doc) {
+    if (!doc || !doc.ok) return doc;
+    var out = { ok: true, seq: Number(doc.seq) || 0, collections: {} };
+    var cols = doc.collections || {};
+    var names = Object.keys(cols);
+    var chain = Promise.resolve();
+
+    names.forEach(function (name) {
+      if (name.indexOf('v_') !== 0 || name === META_COLL) return;
+      var plain = name.slice(2);
+      var list = cols[name] || [];
+      out.collections[plain] = [];
+      list.forEach(function (it) {
+        if (!it || !it.id || !it.enc) return;
+        chain = chain.then(function () {
+          return decryptItem(name, it.id, it.enc).then(function (props) {
+            var item = { id: it.id };
+            for (var k in props) if (Object.prototype.hasOwnProperty.call(props, k)) item[k] = props[k];
+            out.collections[plain].push(item);
+          });
+        });
+      });
+    });
+
+    return chain.then(function () { return out; });
+  }
+
+  /* ---------- التشغيل ---------- */
+
+  function boot(c) {
+    var passKey;
+    derivePassKey(c.k)
+      .then(function (k) {
+        passKey = k;
+        return readMeta(c);
+      })
+      .then(function (meta) {
+        if (!meta) return null;
+        return unwrapMaster(passKey, meta);
+      })
+      .then(function (raw) {
+        if (!raw) { showLock('المفتاح اللي في اللينك مش مظبوط.', true); return; }
+        masterRaw = raw;
+        return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt'])
+          .then(function (key) {
+            masterKey = key;
+            cred = c;
+            saveCred(c);
+            installShim(c);
+            window.__STORE = { url: c.u, token: c.t || '' };
+            loadApp();
+          });
+      })
+      .catch(function () {
+        showLock('مش قادر أوصل للمخزن. جرّب تاني بعد شوية.', true);
+      });
+  }
+
+  function loadApp() {
+    var s = document.createElement('script');
+    s.src = './app.js?v=20';
+    s.onload = function () {
+      unlocked = true;
+      document.documentElement.classList.remove('locked');
+      document.documentElement.classList.add('open');
+      mountControl();
+    };
+    document.body.appendChild(s);
+  }
+
+  /* ---------- واجهة القفل ---------- */
+
+  function injectStyles() {
+    var css = document.createElement('style');
+    css.textContent = [
+      'html.locked body > .topbar,html.locked body > .shell,html.locked body > .foot,',
+      'html.locked body > .sheet,html.locked body > .sheet-backdrop,html.locked body > .toast,html.locked body > .grain{display:none!important}',
+      'html.open body > #dfr-lock{display:none!important}',
+      '#dfr-lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:28px 20px 40px;box-sizing:border-box}',
+      '#dfr-lock .lock-card{width:100%;max-width:380px;text-align:center}',
+      '#dfr-lock .lock-mark{width:62px;height:62px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;',
+      'border:1px solid rgba(217,185,120,.45);color:#ffc670;font-family:Amiri,serif;font-size:30px;background:rgba(217,185,120,.06)}',
+      '#dfr-lock h1{font-family:Amiri,serif;font-size:27px;margin:0 0 10px;color:#f4efe6;font-weight:400;line-height:1.35}',
+      '#dfr-lock p{margin:0 0 18px;color:#b9b3c6;font-size:14px;line-height:1.85}',
+      '#dfr-lock .lock-err{color:#ffb457;font-size:13px;margin:0 0 14px;min-height:18px}',
+      '#dfr-lock form{display:flex;gap:8px;margin-top:6px}',
+      '#dfr-lock input{flex:1;min-width:0;height:46px;border-radius:12px;border:1px solid rgba(255,255,255,.12);',
+      'background:rgba(255,255,255,.04);color:#f4efe6;font:inherit;font-size:13px;padding:0 12px;direction:ltr;text-align:left}',
+      '#dfr-lock button{height:46px;padding:0 18px;border-radius:12px;border:1px solid rgba(217,185,120,.45);',
+      'background:linear-gradient(180deg,#e6cb92,#d9b978);color:#1a1408;font:inherit;font-size:14px;font-weight:600;cursor:pointer}',
+      '#dfr-lock .lock-note{margin-top:22px;font-size:11.5px;color:#7f7a91;line-height:1.7}',
+      '#dfr-key{position:fixed;inset-block-end:14px;inset-inline-start:14px;z-index:60;width:38px;height:38px;border-radius:50%;',
+      'display:grid;place-items:center;border:1px solid rgba(217,185,120,.32);background:rgba(10,14,26,.86);color:#d9b978;cursor:pointer;',
+      'backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}',
+      '#dfr-sheet{position:fixed;inset:0;z-index:70;display:grid;place-items:end center;background:rgba(4,6,12,.62);padding:0}',
+      '#dfr-sheet .dfr-panel{width:100%;max-width:430px;background:#0b1020;border:1px solid rgba(255,255,255,.09);',
+      'border-radius:20px 20px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom));box-sizing:border-box}',
+      '#dfr-sheet h2{font-family:Amiri,serif;font-size:20px;margin:0 0 6px;color:#f4efe6;font-weight:400}',
+      '#dfr-sheet p{margin:0 0 16px;color:#b9b3c6;font-size:13px;line-height:1.8}',
+      '#dfr-sheet .dfr-row{display:flex;flex-direction:column;gap:9px;margin-bottom:14px}',
+      '#dfr-sheet button{height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);',
+      'color:#f4efe6;font:inherit;font-size:13.5px;cursor:pointer;padding:0 14px;text-align:center}',
+      '#dfr-sheet button.gold{border-color:rgba(217,185,120,.45);background:linear-gradient(180deg,#e6cb92,#d9b978);color:#1a1408;font-weight:600}',
+      '#dfr-sheet .dfr-link{direction:ltr;text-align:left;word-break:break-all;font-size:11px;color:#7f7a91;',
+      'background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:10px;margin-bottom:12px;max-height:88px;overflow:auto}',
+      '#dfr-sheet .dfr-close{background:none;border:none;color:#7f7a91;height:auto;padding:8px 0 0;font-size:12.5px}'
+    ].join('');
+    document.head.appendChild(css);
+  }
+
+  function showLock(message, isError) {
+    document.documentElement.classList.add('locked');
+    var host = document.getElementById('dfr-lock');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'dfr-lock';
+      document.body.appendChild(host);
+    }
+    host.innerHTML = '';
+
+    var card = document.createElement('div');
+    card.className = 'lock-card';
+
+    var mark = document.createElement('div');
+    mark.className = 'lock-mark';
+    mark.textContent = 'ي';
+
+    var h1 = document.createElement('h1');
+    h1.textContent = 'الصفحة دي مقفولة';
+
+    var p = document.createElement('p');
+    p.textContent = 'دفتر يوسف بيفتح باللينك بس. اللينك فيه المفتاح، ومن غيره مفيش حاجة بتظهر هنا — ولا حلقة، ولا كتاب، ولا ملاحظة.';
+
+    var err = document.createElement('p');
+    err.className = 'lock-err';
+    err.textContent = message || '';
+
+    var form = document.createElement('form');
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'الصق اللينك هنا';
+    input.autocapitalize = 'off';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', 'اللينك');
+    var btn = document.createElement('button');
+    btn.type = 'submit';
+    btn.textContent = 'افتح';
+    form.appendChild(input);
+    form.appendChild(btn);
+
+    form.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var raw = (input.value || '').trim();
+      if (!raw) return;
+      var hash = raw.indexOf('#') >= 0 ? raw.slice(raw.indexOf('#') + 1) : raw.replace(/^#/, '');
+      var got = {};
+      hash.split('&').forEach(function (pair) {
+        var i = pair.indexOf('=');
+        if (i < 0) return;
+        got[pair.slice(0, i)] = decodeURIComponent(pair.slice(i + 1));
+      });
+      if (!got.k) {
+        err.textContent = 'ده مش لينك دفتر يوسف.';
+        return;
+      }
+      if (!got.u && cred) got.u = cred.u;
+      if (!got.t && cred) got.t = cred.t;
+      if (!got.u) {
+        err.textContent = 'اللينك ناقص. خده كامل زي ما هو.';
+        return;
+      }
+      location.hash = 'k=' + encodeURIComponent(got.k) + '&u=' + encodeURIComponent(got.u) + '&t=' + encodeURIComponent(got.t || '');
+      location.reload();
+    });
+
+    var note = document.createElement('p');
+    note.className = 'lock-note';
+    note.textContent = isError ? 'لو اللينك صح وبرضه ظهرت الرسالة دي، يمكن النت قطع. جرّب تحديث الصفحة.' : '';
+
+    card.appendChild(mark);
+    card.appendChild(h1);
+    card.appendChild(p);
+    card.appendChild(err);
+    card.appendChild(form);
+    if (note.textContent) card.appendChild(note);
+    host.appendChild(card);
+  }
+
+  /* ---------- زر المفتاح ---------- */
+
+  function mountControl() {
+    var btn = document.createElement('button');
+    btn.id = 'dfr-key';
+    btn.type = 'button';
+    btn.setAttribute('aria-label', 'اللينك والمفتاح');
+    btn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>';
+    btn.addEventListener('click', openSheet);
+    document.body.appendChild(btn);
+  }
+
+  function openSheet() {
+    var old = document.getElementById('dfr-sheet');
+    if (old) old.remove();
+
+    var sheet = document.createElement('div');
+    sheet.id = 'dfr-sheet';
+
+    var panel = document.createElement('div');
+    panel.className = 'dfr-panel';
+
+    var h2 = document.createElement('h2');
+    h2.textContent = 'اللينك والمفتاح';
+
+    var p = document.createElement('p');
+    p.textContent = 'اللينك ده هو المفتاح. اللي معاه بيفتح الدفتر، ومحدش تاني — ولا من غير اللينك ده حاجة بتظهر.';
+
+    var linkBox = document.createElement('div');
+    linkBox.className = 'dfr-link';
+    linkBox.textContent = buildLink(cred);
+
+    var rows = document.createElement('div');
+    rows.className = 'dfr-row';
+
+    var copyBtn = document.createElement('button');
+    copyBtn.className = 'gold';
+    copyBtn.type = 'button';
+    copyBtn.textContent = 'انسخ اللينك';
+    copyBtn.addEventListener('click', function () {
+      var link = buildLink(cred);
+      var done = function () { copyBtn.textContent = 'اتنسخ ✓'; setTimeout(function () { copyBtn.textContent = 'انسخ اللينك'; }, 1800); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(done, function () { fallbackCopy(link); done(); });
+      } else { fallbackCopy(link); done(); }
+    });
+
+    var changeBtn = document.createElement('button');
+    changeBtn.type = 'button';
+    changeBtn.textContent = 'غيّر المفتاح (اللينك القديم يبقى ميت)';
+    changeBtn.addEventListener('click', function () {
+      if (!confirm('هعمل مفتاح جديد. كل لينك قديم مش هيفتح الدفتر بعد كده. أكمل؟')) return;
+      changeKey(changeBtn);
+    });
+
+    var forgetBtn = document.createElement('button');
+    forgetBtn.type = 'button';
+    forgetBtn.textContent = 'امسح المفتاح من الجهاز ده';
+    forgetBtn.addEventListener('click', function () {
+      if (!confirm('الجهاز ده هينسى المفتاح، وهتحتاج اللينك تاني عشان تفتح.')) return;
+      try { localStorage.removeItem(LS); } catch (e) {}
+      location.hash = '';
+      location.reload();
+    });
+
+    var closeBtn = document.createElement('button');
+    closeBtn.className = 'dfr-close';
+    closeBtn.type = 'button';
+    closeBtn.textContent = 'إغلاق';
+    closeBtn.addEventListener('click', function () { sheet.remove(); });
+
+    rows.appendChild(copyBtn);
+    rows.appendChild(changeBtn);
+    rows.appendChild(forgetBtn);
+
+    panel.appendChild(h2);
+    panel.appendChild(p);
+    panel.appendChild(linkBox);
+    panel.appendChild(rows);
+    panel.appendChild(closeBtn);
+    sheet.appendChild(panel);
+
+    sheet.addEventListener('click', function (ev) { if (ev.target === sheet) sheet.remove(); });
+    document.body.appendChild(sheet);
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  }
+
+  function changeKey(btn) {
+    if (!masterRaw) return;
+    btn.disabled = true;
+    btn.textContent = 'بيتغيّر…';
+    var fresh = randomKey();
+    derivePassKey(fresh)
+      .then(function (kp2) { return wrapMaster(kp2, masterRaw); })
+      .then(function (wrapped) {
+        var op = { op: 'update', c: META_COLL, id: META_ID, props: { wrap: wrapped, v: 1 } };
+        return rawFetch(storeUrl(cred, [op]), { cache: 'no-store' }).then(function (r) { return r.json(); });
+      })
+      .then(function (doc) {
+        if (!doc || !doc.ok) throw new Error('store');
+        cred = { k: fresh, u: cred.u, t: cred.t };
+        saveCred(cred);
+        location.hash = 'k=' + encodeURIComponent(cred.k) + '&u=' + encodeURIComponent(cred.u) + '&t=' + encodeURIComponent(cred.t || '');
+        var box = document.querySelector('#dfr-sheet .dfr-link');
+        if (box) box.textContent = buildLink(cred);
+        btn.textContent = 'المفتاح اتغير ✓ — انسخ اللينك الجديد';
+        btn.disabled = false;
+      })
+      .catch(function () {
+        btn.textContent = 'مش قادر أغير المفتاح دلوقتي';
+        btn.disabled = false;
+      });
+  }
+})();
