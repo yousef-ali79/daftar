@@ -468,7 +468,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=27';
+    s.src = './app.js?v=28';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
@@ -650,7 +650,7 @@
     changeBtn.type = 'button';
     changeBtn.textContent = 'غيّر كلمة السر (القديمة تبقى ميتة)';
     changeBtn.addEventListener('click', function () {
-      var fresh = (window.prompt('اكتب كلمة السر الجديدة (١٠ حروف على الأقل). هعيد تشفير كل حاجة بيها، والقديمة مش هتفتح تاني.') || '').trim();
+      var fresh = (window.prompt('اكتب كلمة السر الجديدة (٤ حروف أو أرقام على الأقل). هعيد تشفير كل حاجة بيها، والقديمة مش هتفتح تاني.') || '').trim();
       if (!fresh) return;
       if (fresh.length < 4) { window.alert('أقصر مسموح ٤ حروف أو أرقام.'); return; }
       changeKey(changeBtn, linkBox, fresh);
