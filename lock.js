@@ -32,6 +32,13 @@
     boot(cred);
   }
 
+  /* لو اللينك اتفتح في نفس التاب بعد ما الصفحة كانت مفتوحة، نعيد التحميل
+     عشان المفتاح الجديد يشتغل من غير ما يحتاج يقفل التاب ويفتحه. */
+  window.addEventListener('hashchange', function () {
+    if (unlocked) return;
+    if ((location.hash || '').indexOf('k=') >= 0) location.reload();
+  });
+
   /* ---------- helpers ---------- */
 
   function enc(s) { return new TextEncoder().encode(s); }
