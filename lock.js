@@ -226,12 +226,13 @@
     var u;
     try { u = new URL(url); } catch (e) { return rawFetch(url, init); }
     var q = u.searchParams.get('q');
+    var ops = null;
     var job = Promise.resolve();
 
     if (q) {
       job = Promise.resolve().then(function () {
         var payload = JSON.parse(q);
-        var ops = (payload && payload.ops) || [];
+        ops = (payload && payload.ops) || [];
         var chain = Promise.resolve();
         ops.forEach(function (op) {
           chain = chain.then(function () {
@@ -252,27 +253,31 @@
       });
     }
 
+    function landed(doc) {
+      if (!ops) return true;
+      return ops.every(function (op) {
+        if (op.op !== 'add' && op.op !== 'update') return true;
+        var list = (doc.collections || {})[op.c] || [];
+        for (var i = 0; i < list.length; i++) {
+          if (list[i] && list[i].id === op.id && list[i].enc) return true;
+        }
+        return false;
+      });
+    }
+
     return job
       .then(function () { return rawFetch(u.toString(), init); })
       .then(function (res) { return res.json(); })
       .then(function (doc) {
-        if (!doc || !doc.ok) return doc;
-        if (q) {
-          // المخزن بيرجّع الملف كله بعد الكتابة. لو عنصر من اللي كتبناه
-          // مش راجع سليم، بنعيد المحاولة مرة واحدة (الكتابة مش ذرّية).
-          var check = JSON.parse(q).ops.every(function (op) {
-            if (op.op !== 'add' && op.op !== 'update') return true;
-            var list = (doc.collections || {})[op.c] || [];
-            for (var i = 0; i < list.length; i++) {
-              if (list[i] && list[i].id === op.id) return !!list[i].enc;
-            }
-            return false;
-          });
-          if (!check && !isRetry) {
-            var retryUrl = new URL(url);
-            retryUrl.searchParams.set('n', String(Date.now()));
-            return handle(retryUrl.toString(), init, true);
-          }
+        if (!doc || !doc.ok) return { ok: false, error: 'store' };
+        /* المخزن مش ذرّي: بعد الكتابة نتأكد إن عناصرنا راجعة سليمة،
+           ولو لأ نعيد نفس الطلب مرة واحدة. */
+        if (ops && !landed(doc) && !isRetry) {
+          var retryUrl = new URL(u.toString());
+          retryUrl.searchParams.set('n', String(Date.now()));
+          return rawFetch(retryUrl.toString(), init)
+            .then(function (r) { return r.json(); })
+            .then(function (doc2) { return (doc2 && doc2.ok) ? decryptDoc(doc2) : { ok: false, error: 'store' }; });
         }
         return decryptDoc(doc);
       })
@@ -348,7 +353,7 @@
 
   function loadApp() {
     var s = document.createElement('script');
-    s.src = './app.js?v=22';
+    s.src = './app.js?v=23';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
