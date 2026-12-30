@@ -468,7 +468,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=28';
+    s.src = './app.js?v=29';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
@@ -721,7 +721,7 @@
         if (linkBox) linkBox.textContent = cred.k;
         btn.textContent = 'اتغيرت ✓ — اكتبها على أجهزتك';
         btn.disabled = false;
-        if (fresh.length < 8) showShortNote(panel);
+        if (fresh.length < 8) showShortNote((linkBox && linkBox.parentNode) || null);
       })
       .catch(function () {
         btn.textContent = 'مش قادر أغير المفتاح دلوقتي';
