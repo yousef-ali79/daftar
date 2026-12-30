@@ -3,19 +3,25 @@
    اللينك هو المفتاح: المفتاح بيمشي في الجزء اللي بعد # في اللينك،
    وعمره ما بيتبعت لسيرفر ولا بيتكتب في الكود. المخزن بيحتفظ
    ببيانات مشفّرة، ومفتاحها جوه اللينك بس.
+
+   قاعدة واحدة: الدفتر ما بيفتحش غير لما البيانات توصل وتتفك.
+   مفيش حالة "دفتر فاضي" — يا إما بياناته، يا إما شاشة القفل.
    ============================================================ */
 (function () {
   'use strict';
 
   var LS = 'daftar:key';
+  var APP_STATE = 'daftar-yousef:v1';
+  var IDB_NAME = 'daftar-store';
+  var IDB_STORE = 'kv';
   var META_COLL = 'v_meta';
   var META_ID = 'check';
   var AAD_META = 'daftar-meta';
   var ITER = 100000;
+  var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
 
   /* المخزن مش سِر: بيرجّع شفرة بس، ومن غير المفتاح مفيش حاجة تتقرا.
-     عشان كده عنوانه وتوكنه هنا، واللينك محتاج المفتاح بس — لينك قصير
-     ما بيتقطعش في الشات. */
+     عشان كده عنوانه وتوكنه هنا، واللينك محتاج المفتاح بس. */
   var DEFAULT_STORE = {
     u: 'https://script.google.com/macros/s/AKfycbzbSaCG4Lztbsmufc37UoCmS3MEtMJTbmzUXF7AcGV6um7viiTFTG8bXbcnB5BeL--aSg/exec',
     t: 'daftar-yousef-7k3m9q'
@@ -30,17 +36,15 @@
   injectStyles();
 
   var fromHash = readHash();
-  var stored = readStored();
-  cred = mergeCred(fromHash, stored);
-
-  if (!cred || !cred.k) {
-    showLock('', false);
-  } else {
-    boot(cred);
+  if (fromHash) {
+    /* اللينك اتفتح: المفتاح بيتحفظ على الجهاز فورًا (localStorage + IndexedDB)
+       عشان أيقونة الشاشة الرئيسية تفتح من غير جزء اللينك. */
+    var early = mergeCred(fromHash, null);
+    saveCred(early);
   }
 
-  /* لو اللينك اتفتح في نفس التاب بعد ما الصفحة كانت مفتوحة، نعيد التحميل
-     عشان المفتاح الجديد يشتغل من غير ما يحتاج يقفل التاب ويفتحه. */
+  boot();
+
   window.addEventListener('hashchange', function () {
     if (unlocked) return;
     if ((location.hash || '').indexOf('k=') >= 0) location.reload();
@@ -87,13 +91,6 @@
     return out && out.k ? out : null;
   }
 
-  function readStored() {
-    try {
-      var raw = localStorage.getItem(LS);
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) { return null; }
-  }
-
   function mergeCred(a, b) {
     if (!a && !b) return null;
     var out = {};
@@ -104,8 +101,56 @@
     return out.k ? out : null;
   }
 
+  function readCredLS() {
+    try {
+      var raw = localStorage.getItem(LS);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  /* ---------- IndexedDB: المفتاح و آخر نسخة ---------- */
+
+  function idb() {
+    return new Promise(function (res, rej) {
+      try {
+        var req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = function () { req.result.createObjectStore(IDB_STORE); };
+        req.onsuccess = function () { res(req.result); };
+        req.onerror = function () { rej(req.error); };
+      } catch (e) { rej(e); }
+    });
+  }
+
+  function idbGet(name) {
+    return idb().then(function (db) {
+      return new Promise(function (res) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readonly');
+          var rq = tx.objectStore(IDB_STORE).get(name);
+          rq.onsuccess = function () { res(rq.result || null); };
+          rq.onerror = function () { res(null); };
+        } catch (e) { res(null); }
+      });
+    }).catch(function () { return null; });
+  }
+
+  function idbSet(name, value) {
+    return idb().then(function (db) {
+      return new Promise(function (res) {
+        try {
+          var tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(value, name);
+          tx.oncomplete = function () { res(true); };
+          tx.onerror = function () { res(false); };
+        } catch (e) { res(false); }
+      });
+    }).catch(function () { return false; });
+  }
+
   function saveCred(c) {
+    if (!c || !c.k) return;
     try { localStorage.setItem(LS, JSON.stringify(c)); } catch (e) {}
+    idbSet('cred', c);
   }
 
   function buildLink(c) {
@@ -143,7 +188,7 @@
       });
   }
 
-  function open(k, aad, payload) {
+  function openSealed(k, aad, payload) {
     var all = unb64(payload);
     var iv = all.slice(0, 12);
     var ct = all.slice(12);
@@ -156,36 +201,67 @@
   }
 
   function decryptItem(coll, id, payload) {
-    return open(key, itemAad(coll, id), payload).then(function (text) { return JSON.parse(text); });
+    return openSealed(key, itemAad(coll, id), payload).then(function (text) { return JSON.parse(text); });
   }
 
   /* ---------- المخزن ---------- */
 
   function storeUrl(c, ops) {
-    var u = c.u + '?t=' + encodeURIComponent(c.t || '') + '&n=' + Date.now();
+    var u = c.u + '?t=' + encodeURIComponent(c.t || '') + '&n=' + Date.now() + Math.floor(Math.random() * 999);
     if (ops) u += '&q=' + encodeURIComponent(JSON.stringify({ ops: ops }));
     return u;
   }
 
-  function readDoc(c) {
-    return rawFetch(storeUrl(c, null), { cache: 'no-store' })
-      .then(function (r) { return r.json(); })
-      .then(function (doc) {
-        if (!doc || !doc.ok) throw new Error('store');
-        return doc;
-      });
-  }
-
-  function readDocRetry(c) {
-    return readDoc(c).catch(function () {
-      return new Promise(function (res) { setTimeout(res, 1400); }).then(function () { return readDoc(c); });
+  function fetchDoc(c) {
+    /* من غير cache: 'no-store' — سفاري بيعامله غير كروم، والـ n كفاية. */
+    return rawFetch(storeUrl(c, null)).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }).then(function (doc) {
+      if (!doc || !doc.ok) throw new Error('store');
+      return doc;
     });
   }
 
-  function metaItem(doc) {
-    var list = (doc.collections || {})[META_COLL] || [];
-    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === META_ID) return list[i];
-    return null;
+  /* ثلاث محاولات بتباعد قصير: الموبايل بيسقط أول طلب كتير. */
+  function fetchDocRetry(c) {
+    var waits = [0, 900, 2400];
+    var i = 0;
+    function attempt() {
+      return fetchDoc(c).catch(function (err) {
+        i++;
+        if (i >= waits.length) throw err;
+        return new Promise(function (res) { setTimeout(res, waits[i]); }).then(attempt);
+      });
+    }
+    return attempt();
+  }
+
+  function sampleItems(doc, limit) {
+    var cols = (doc && doc.collections) || {};
+    var out = [];
+    Object.keys(cols).forEach(function (name) {
+      if (name.indexOf('v_') !== 0 || name === META_COLL) return;
+      (cols[name] || []).forEach(function (it) {
+        if (out.length < limit && it && it.id && it.enc) out.push({ coll: name, item: it });
+      });
+    });
+    return out;
+  }
+
+  /* المفتاح بيتأكد بفك عناصر حقيقية من البيانات، مش بختم منفصل. */
+  function keyWorks(doc) {
+    var samples = sampleItems(doc, 4);
+    if (!samples.length) return Promise.resolve(false);
+    var i = 0;
+    function next() {
+      if (i >= samples.length) return Promise.resolve(false);
+      var s = samples[i++];
+      return decryptItem(s.coll, s.item.id, s.item.enc)
+        .then(function () { return true; })
+        .catch(function () { return next(); });
+    }
+    return next();
   }
 
   function installShim(c) {
@@ -244,8 +320,6 @@
       .then(function (res) { return res.json(); })
       .then(function (doc) {
         if (!doc || !doc.ok) return { ok: false, error: 'store' };
-        /* المخزن مش ذرّي: بعد الكتابة نتأكد إن عناصرنا راجعة سليمة،
-           ولو لأ نعيد نفس الطلب مرة واحدة. */
         if (ops && !landed(doc) && !isRetry) {
           var retryUrl = new URL(u.toString());
           retryUrl.searchParams.set('n', String(Date.now()));
@@ -290,59 +364,86 @@
     });
 
     return chain.then(function () {
-      // عنصر واحد اتخرب ما يوقفش الدفتر، لكن لو كلهم فشلوا يبقى المفتاح غلط
       if (total > 0 && bad === total) return { ok: false, error: 'key' };
       out.bad = bad;
       return out;
     });
   }
 
+  function cacheState(collections) {
+    var state = {};
+    COLLS.forEach(function (k) { state[k] = Array.isArray(collections[k]) ? collections[k] : []; });
+    try { localStorage.setItem(APP_STATE, JSON.stringify(state)); } catch (e) {}
+    idbSet('state', state);
+  }
+
   /* ---------- التشغيل ---------- */
 
-  function boot(c) {
-    deriveKey(c.k)
-      .then(function (k) {
-        key = k;
-        return readDocRetry(c);
-      })
-      .then(function (doc) {
-        /* مفيش بوابة تحقق هنا: لو المفتاح غلط، طبقة البيانات هي اللي
-           هترفض تعرض أي حاجة. التحقق المسبق كان بيمنع الفتح غلط. */
-        try { localStorage.setItem('daftar:meta', JSON.stringify({ items: countEncrypted(doc), at: Date.now() })); } catch (e) {}
-        cred = c;
-        saveCred(c);
-        installShim(c);
-        window.__STORE = { url: c.u, token: c.t || '' };
-        loadApp();
-      })
-      .catch(function (e) {
-        var code = (e && e.name === 'OperationError') ? 'K1' : 'S1';
-        fail(code);
+  function boot() {
+    Promise.all([Promise.resolve(readCredLS()), idbGet('cred')])
+      .then(function (both) {
+        var storedCred = mergeCred(both[0], both[1]);
+        cred = mergeCred(fromHash, storedCred);
+        if (!cred) { showLock('', false); return; }
+
+        deriveKey(cred.k)
+          .then(function (k) {
+            key = k;
+            return fetchDocRetry(cred);
+          })
+          .then(function (doc) {
+            return keyWorks(doc).then(function (ok) {
+              if (ok) {
+                saveCred(cred);
+                installShim(cred);
+                window.__STORE = { url: cred.u, token: cred.t || '' };
+                return decryptDoc(doc).then(function (full) {
+                  if (full && full.ok) cacheState(full.collections);
+                  loadApp();
+                });
+              }
+              /* المفتاح المحفوظ مش بيفك البيانات. لو اللينك فيه مفتاح،
+                 المشكلة في المحفوظ — نمسحه ونطلب اللينك تاني. */
+              if (!fromHash) {
+                try { localStorage.removeItem(LS); } catch (e) {}
+                idbSet('cred', null);
+                showLock('المفتاح المحفوظ على الجهاز مش مظبوط. افتح اللينك تاني مرة واحدة.', true);
+                return;
+              }
+              showLock('المفتاح اللي في اللينك مش مظبوط.', true);
+            });
+          })
+          .catch(function () {
+            /* المخزن ما وصلش. لو عندنا نسخة سابقة نعرضها بتحذير،
+               وإلا شاشة قفل — عمرنا ما بنعرض دفتر فاضي. */
+            return idbGet('state').then(function (cached) {
+              var hasCache = cached && COLLS.some(function (k) { return (cached[k] || []).length > 0; });
+              if (hasCache) {
+                try { localStorage.setItem(APP_STATE, JSON.stringify(cached)); } catch (e) {}
+                installShim(cred);
+                window.__STORE = { url: cred.u, token: cred.t || '' };
+                loadApp(true);
+                return;
+              }
+              showLock('مش قادر أوصل للمخزن. جرّب تحديث الصفحة.', true);
+            });
+          });
       });
   }
 
-  function countEncrypted(doc) {
-    var n = 0;
-    var cols = (doc && doc.collections) || {};
-    Object.keys(cols).forEach(function (name) {
-      if (name.indexOf('v_') !== 0 || name === META_COLL) return;
-      (cols[name] || []).forEach(function (it) { if (it && it.enc) n++; });
-    });
-    return n;
-  }
-
-  function fail(code) {
-    try { localStorage.setItem('daftar:lastError', code + ' ' + new Date().toISOString()); } catch (e) {}
-    showLock('مش قادر أوصل للمخزن. جرّب تحديث الصفحة. (' + code + ')', true);
-  }
-
-  function loadApp() {
+  function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=24';
+    s.src = './app.js?v=25';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
       document.documentElement.classList.add('open');
+      if (offline) {
+        var bar = document.createElement('div');
+        bar.id = 'dfr-offline';
+        bar.textContent = 'مش متصل — دي آخر نسخة محفوظة على الجهاز';
+        document.body.appendChild(bar);
+      }
       mountControl();
     };
     document.body.appendChild(s);
@@ -356,6 +457,8 @@
       'html.locked body > .topbar,html.locked body > .shell,html.locked body > .foot,',
       'html.locked body > .sheet,html.locked body > .sheet-backdrop,html.locked body > .toast,html.locked body > .grain{display:none!important}',
       'html.open body > #dfr-lock{display:none!important}',
+      '#dfr-offline{position:fixed;inset-block-start:0;inset-inline:0;z-index:65;padding:7px 12px;text-align:center;',
+      'font-size:11.5px;color:#1a1408;background:linear-gradient(180deg,#e6cb92,#d9b978)}',
       '#dfr-lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:28px 20px 40px;box-sizing:border-box}',
       '#dfr-lock .lock-card{width:100%;max-width:380px;text-align:center}',
       '#dfr-lock .lock-mark{width:62px;height:62px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;',
@@ -450,7 +553,9 @@
 
     var note = document.createElement('p');
     note.className = 'lock-note';
-    note.textContent = isError ? 'لو اللينك صح وبرضه ظهرت الرسالة دي، يمكن النت قطع. جرّب تحديث الصفحة.' : '';
+    note.textContent = isError
+      ? 'لو اللينك صح وبرضه ظهرت الرسالة دي، يمكن النت قطع. جرّب تحديث الصفحة.'
+      : 'لو فتحت من أيقونة الشاشة الرئيسية، الصق اللينك هنا مرة واحدة وخلاص.';
 
     card.appendChild(mark);
     card.appendChild(h1);
@@ -522,6 +627,7 @@
     forgetBtn.addEventListener('click', function () {
       if (!confirm('الجهاز ده هينسى المفتاح، وهتحتاج اللينك تاني عشان تفتح.')) return;
       try { localStorage.removeItem(LS); } catch (e) {}
+      idbSet('cred', null);
       location.hash = '';
       location.reload();
     });
@@ -558,22 +664,19 @@
     ta.remove();
   }
 
-  /* إعادة التشفير بمفتاح جديد: بنفك كل حاجة بالمفتاح القديم، ونقفلها
-     بالمفتاح الجديد، عنصر عنصر. */
   function changeKey(btn, linkBox) {
     btn.disabled = true;
     btn.textContent = 'بيتغيّر… (ممكن ياخد دقيقة)';
     var oldKey = key;
     var fresh = randomKey();
     var freshKey = null;
-    var doc = null;
 
     deriveKey(fresh)
-      .then(function (k) { freshKey = k; return readDoc(cred); })
-      .then(function (d) { doc = d; return reencryptAll(doc, oldKey, freshKey); })
+      .then(function (k) { freshKey = k; return fetchDocRetry(cred); })
+      .then(function (doc) { return reencryptAll(doc, oldKey, freshKey); })
       .then(function () {
         return seal(freshKey, enc(AAD_META), 'daftar').then(function (tag) {
-          return rawFetch(storeUrl(cred, [{ op: 'update', c: META_COLL, id: META_ID, props: { tag: tag, v: 2 } }]), { cache: 'no-store' })
+          return rawFetch(storeUrl(cred, [{ op: 'update', c: META_COLL, id: META_ID, props: { tag: tag, v: 3 } }]))
             .then(function (r) { return r.json(); });
         });
       })
@@ -612,7 +715,7 @@
       var wire = [];
       batch.forEach(function (o) {
         chain = chain.then(function () {
-          return open(oldKey, itemAad(o.coll, o.id), o.payload)
+          return openSealed(oldKey, itemAad(o.coll, o.id), o.payload)
             .then(function (text) { return seal(newKey, itemAad(o.coll, o.id), text); })
             .then(function (fresh) { wire.push({ op: 'update', c: o.coll, id: o.id, props: { enc: fresh } }); })
             .catch(function () {});
@@ -621,7 +724,7 @@
       return chain
         .then(function () {
           if (!wire.length) return null;
-          return rawFetch(storeUrl(cred, wire), { cache: 'no-store' }).then(function (r) { return r.json(); });
+          return rawFetch(storeUrl(cred, wire)).then(function (r) { return r.json(); });
         })
         .then(step);
     }
