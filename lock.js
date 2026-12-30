@@ -148,6 +148,31 @@
     }).catch(function () { return false; });
   }
 
+  /* كبح المحاولات الغلط على الجهاز: ٥ محاولات، بعدها ٣٠ ثانية، وبعدها
+     الضعف كل مرة. محفوظ محليًا عشان يفضل بعد إعادة التحميل. */
+  function readThrottle() {
+    try { return JSON.parse(localStorage.getItem('daftar:throttle') || '{}') || {}; } catch (e) { return {}; }
+  }
+  function writeThrottle(t) {
+    try { localStorage.setItem('daftar:throttle', JSON.stringify(t)); } catch (e) {}
+  }
+  function throttleWaitMs() {
+    var t = readThrottle();
+    var left = (t.until || 0) - Date.now();
+    return left > 0 ? left : 0;
+  }
+  function noteFailure() {
+    var t = readThrottle();
+    t.fails = (t.fails || 0) + 1;
+    if (t.fails >= 5) {
+      var step = Math.min(t.fails - 5, 6);
+      t.until = Date.now() + 30000 * Math.pow(2, step);
+    }
+    writeThrottle(t);
+    return t;
+  }
+  function noteSuccess() { writeThrottle({ fails: 0, until: 0 }); }
+
   function saveCred(c) {
     if (!c || !c.k) return;
     try { localStorage.setItem(LS, JSON.stringify(c)); } catch (e) {}
@@ -397,7 +422,7 @@
   }
 
   /* كلمة السر هي المفتاح. بتتكتب مرة على كل جهاز، والجهاز بيفضل فاكرها. */
-  function tryOpen(pass) {
+  function tryOpen(pass, byHand) {
     cred = { k: pass, u: (cred && cred.u) || DEFAULT_STORE.u, t: (cred && cred.t) || DEFAULT_STORE.t };
     deriveKey(pass)
       .then(function (k) {
@@ -406,7 +431,14 @@
       })
       .then(function (doc) {
         return keyWorks(doc).then(function (ok) {
-          if (!ok) { showLock('كلمة السر مش مظبوطة.', true); return; }
+          if (!ok) {
+            var t = byHand ? noteFailure() : readThrottle();
+            var left = throttleWaitMs();
+            if (left > 0) showLock('كلمة السر مش مظبوطة. استنى ' + Math.ceil(left / 1000) + ' ثانية وجرب تاني.', true);
+            else showLock('كلمة السر مش مظبوطة.', true);
+            return;
+          }
+          noteSuccess();
           verified = true;
           saveCred(cred);
           installShim(cred);
@@ -436,7 +468,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=26';
+    s.src = './app.js?v=27';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
@@ -538,12 +570,17 @@
 
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
+      var wait = throttleWaitMs();
+      if (wait > 0) {
+        err.textContent = 'محاولات كتير غلط. استنى ' + Math.ceil(wait / 1000) + ' ثانية وجرب تاني.';
+        return;
+      }
       var pass = (input.value || '').trim();
       if (!pass) return;
       btn.disabled = true;
       btn.textContent = 'بيفتح…';
       err.textContent = '';
-      tryOpen(pass);
+      tryOpen(pass, true);
       setTimeout(function () { btn.disabled = false; btn.textContent = 'افتح'; }, 6000);
     });
 
@@ -615,7 +652,7 @@
     changeBtn.addEventListener('click', function () {
       var fresh = (window.prompt('اكتب كلمة السر الجديدة (١٠ حروف على الأقل). هعيد تشفير كل حاجة بيها، والقديمة مش هتفتح تاني.') || '').trim();
       if (!fresh) return;
-      if (fresh.length < 10) { window.alert('كلمة السر قصيرة. ١٠ حروف على الأقل.'); return; }
+      if (fresh.length < 4) { window.alert('أقصر مسموح ٤ حروف أو أرقام.'); return; }
       changeKey(changeBtn, linkBox, fresh);
     });
 
@@ -684,11 +721,29 @@
         if (linkBox) linkBox.textContent = cred.k;
         btn.textContent = 'اتغيرت ✓ — اكتبها على أجهزتك';
         btn.disabled = false;
+        if (fresh.length < 8) showShortNote(panel);
       })
       .catch(function () {
         btn.textContent = 'مش قادر أغير المفتاح دلوقتي';
         btn.disabled = false;
       });
+  }
+
+  /* سطر واحد هادي، مرة واحدة، مش بيمنع حاجة. */
+  function showShortNote(panel) {
+    if (!panel || panel.querySelector('.dfr-short')) return;
+    var note = document.createElement('p');
+    note.className = 'dfr-short';
+    note.style.cssText = 'margin:10px 0 0;font-size:12px;color:#b9b3c6;line-height:1.7;border-top:1px solid rgba(255,255,255,.08);padding-top:10px';
+    note.textContent = 'كود قصير أسهل في الكتابة، بس أضعف لو حد شاف المخزن. لو حبيت، غيّره لكلمة أطول في أي وقت.';
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = 'تمام';
+    close.style.cssText = 'margin-top:8px;height:34px;font-size:12px;color:#7f7a91;background:none;border:1px solid rgba(255,255,255,.1)';
+    close.addEventListener('click', function () { note.remove(); });
+    note.appendChild(document.createElement('br'));
+    note.appendChild(close);
+    panel.appendChild(note);
   }
 
   function reencryptAll(doc, oldKey, newKey) {
