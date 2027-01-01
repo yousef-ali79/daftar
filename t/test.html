@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="./styles.css?v=48t" />
+<link rel="stylesheet" href="./styles.css?v=49t" />
 </head>
 <body>
 <div class="grain" aria-hidden="true"></div>
@@ -92,10 +92,10 @@
     });
   }
   var EPS=[
-    {id:'ep-1',podcast:'فاهم بودكاست',episode:'لازم تتحرر - التحرر من التفاهة | مع الشيخ/ أمجد سمير',number:'55',duration:'01:46',start:'2026-12-28',end:'',days:'',note:'مفيش وقت تضيعه، احنا عندنا وقت قليل قوي ننجز فيه',rating:0},
+    {id:'ep-1',podcast:'فاهم بودكاست',episode:'لازم تتحرر - التحرر من التفاهة | مع الشيخ/ أمجد سمير',number:'55',duration:'01:46',start:'2026-12-28',end:'',days:'',note:'مفيش وقت تضيعه، احنا عندنا وقت قليل قوي ننجز فيه — خطوات عملية للتحرر من التفاهة: اللجوء إلى الله والدعاء، الصحبة، والتخلص من كل شيء يؤدي إلى التفاهة',rating:0},
     {id:'ep-2',podcast:'فاهم بودكاست',episode:'العادات السبع للناس الأكثر فعالية',number:'54',duration:'34 د',start:'2026-12-25',end:'',days:'',note:'',rating:4},
-    {id:'ep-3',podcast:'فاهم بودكاست',episode:'حلقة من غير ملاحظة',number:'53',duration:'20 د',start:'2026-12-20',end:'',days:'',note:'',rating:3},
-    {id:'ep-4',podcast:'فاهم بودكاست',episode:'حلقة رابعة عشان القائمة تبقى طويلة',number:'52',duration:'40 د',start:'2026-12-18',end:'',days:'',note:'ملاحظة قصيرة',rating:5}
+    {id:'ep-3',podcast:'فاهم بودكاست',episode:'حلقة تالتة من غير ملاحظة',number:'53',duration:'20 د',start:'2026-12-20',end:'',days:'',note:'',rating:3},
+    {id:'ep-4',podcast:'فاهم بودكاست',episode:'How Dr Najeeb become a global medical educator',number:'52',duration:'34 min.',start:'2025-12-11',end:'',days:'',note:'قصة حياة دكتور نجيب — تستاهل إعادة السماع',rating:5}
   ];
   function seed(){
     var d=readDoc(); if(d.collections && Object.keys(d.collections).length) return Promise.resolve(d);
@@ -119,13 +119,14 @@
       return new Response(JSON.stringify(doc),{status:200,headers:{'content-type':'application/json'}}); });
   };
   window.__T={ sheetText:function(){ var s=document.getElementById('sheet'); return s&&!s.hidden ? s.innerText : null; },
-               hasEditAll:function(){ var s=document.getElementById('sheet'); return !!(s && s.innerText.indexOf('تعديل البيانات كلها')>=0); } };
+    noteLines:function(){ return [...document.querySelectorAll('.note-line')].map(function(n){ var r=n.getBoundingClientRect(); return {text:n.textContent.slice(0,30), h:Math.round(r.height), y:Math.round(r.top)}; }); },
+    scroll:function(){ return Math.round(window.scrollY); } };
   try{ localStorage.setItem('daftar:key', JSON.stringify({k:PASS,u:MOCK_URL,t:'t'})); }catch(e){}
   setTimeout(function(){ var t=document.querySelector('[data-tab=podcasts]'); if(t) t.click();
     setTimeout(function(){ var h=document.querySelector('.card-head'); if(h) h.click(); }, 500); }, 3000);
 })();
 </script>
 
-<script src="./lock.js?v=48t"></script>
+<script src="./lock.js?v=49t"></script>
 </body>
 </html>

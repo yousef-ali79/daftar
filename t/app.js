@@ -1067,10 +1067,11 @@
     return list.filter(function (x) { return x.id === id; })[0];
   }
 
+  /* سطر الملاحظة: ظاهر دايمًا تحت الميتا، سطرين بحد أقصى، وبيفتح ورقة
+     الملاحظة لوحده — مش نموذج الحلقة. */
   function noteLine(kind, item) {
     var key = kind + ':' + item.id;
-    var openNow = !!ui.notesOpen[key];
-    return '<button type="button" class="note-line' + (openNow ? ' is-open' : '') + '" data-note-toggle="' + esc(key) + '" aria-expanded="' + openNow + '">' +
+    return '<button type="button" class="note-line" data-note="' + esc(key) + '" aria-label="افتح الملاحظة">' +
       '<span class="note-text">' + esc(item.note) + '</span>' +
       '</button>';
   }
