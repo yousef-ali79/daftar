@@ -75,7 +75,7 @@
   var MOCK_KEY = 'mock:store';
   var MOCK_URL = 'https://mock.local/store';
   var PASS = 'testpass';
-  window.__MOCK = { offline: false, calls: [] };
+  window.__MOCK = { offline: localStorage.getItem('mock:offline') === '1', calls: [] };
 
   function readDoc(){
     try { var d = JSON.parse(localStorage.getItem(MOCK_KEY)||'null'); return d || { ok:true, seq:0, collections:{} }; }
@@ -144,7 +144,7 @@
   };
 
   window.__TEST = {
-    offline: function(v){ window.__MOCK.offline = !!v; return window.__MOCK.offline; },
+    offline: function(v){ window.__MOCK.offline = !!v; localStorage.setItem('mock:offline', v ? '1' : '0'); return window.__MOCK.offline; },
     counts: function(){
       var d = readDoc(), out = {};
       Object.keys(d.collections||{}).forEach(function(c){
