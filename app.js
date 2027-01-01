@@ -808,10 +808,17 @@
     var y = window.scrollY;
     fn();
     if (top === null) { if (Math.abs(window.scrollY - y) > 0.5) window.scrollTo(0, y); return; }
-    var b = document.querySelector(selector);
-    if (!b) return;
-    var d = b.getBoundingClientRect().top - top;
-    if (Math.abs(d) > 0.5) window.scrollTo(0, window.scrollY + d);
+    function fix() {
+      var b = document.querySelector(selector);
+      if (!b) return;
+      var d = b.getBoundingClientRect().top - top;
+      if (Math.abs(d) > 0.5) window.scrollTo(0, window.scrollY + d);
+    }
+    fix();
+    /* سطر الملاحظة بيتضاف بعد الرسم، فبنعيد الضبط في الفريم اللي بعده. */
+    if (window.requestAnimationFrame) {
+      requestAnimationFrame(function () { fix(); requestAnimationFrame(fix); });
+    }
   }
 
   function render() {
