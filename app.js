@@ -868,6 +868,8 @@
     viewEl.innerHTML = html;
     var fc = document.getElementById('foot-count');
     if (fc) fc.textContent = num(state.episodes.length + state.books.length + state.tv.length) + ' عنصر محفوظ';
+    /* لو الورقة مفتوحة، الكلام اللي اتكتب فيها مايضيعش مع أي إعادة رسم. */
+    reapplyDraft();
   }
 
   function go(tab) {
@@ -942,22 +944,103 @@
   var sheetTitle = document.getElementById('sheet-title');
   var sheetBody = document.getElementById('sheet-body');
 
+  /* الورقة بتقعد على الـvisual viewport: لما الكيبورد يطلع أو الصفحة تتزوم،
+     بتترفع فوقه بدل ما تتغطى، ومبتتحركش أفقيًا. */
+  var sheetCommitted = false;
+  var formDraft = null;
+  var vv = window.visualViewport || null;
+
+  function sheetValues() {
+    var out = {};
+    sheetBody.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (el) {
+      out[el.name] = el.value;
+    });
+    var only = document.getElementById('f-note-only');
+    if (only) out['__noteOnly'] = only.value;
+    var ri = sheetBody.querySelector('[data-rating]');
+    if (ri) out['__rating'] = ri.getAttribute('data-rating');
+    return out;
+  }
+
+  function snapshotDraft() {
+    if (sheet.hidden) return;
+    formDraft = { initial: sheetValues(), current: sheetValues() };
+  }
+
+  function trackDraft() {
+    if (sheet.hidden || !formDraft) return;
+    formDraft.current = sheetValues();
+  }
+
+  function sheetDirty() {
+    if (!formDraft || sheetCommitted) return false;
+    var a = formDraft.initial, b = formDraft.current || {};
+    return Object.keys(b).some(function (k) { return String(b[k] == null ? '' : b[k]) !== String(a[k] == null ? '' : a[k]); });
+  }
+
+  /* أي إعادة رسم والورقة مفتوحة: الكلام اللي اتكتب بيرجع زي ما هو. */
+  function reapplyDraft() {
+    if (!formDraft || sheet.hidden) return;
+    var v = formDraft.current || {};
+    sheetBody.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (el) {
+      if (v[el.name] != null && el.value !== v[el.name]) el.value = v[el.name];
+    });
+    var only = document.getElementById('f-note-only');
+    if (only && v['__noteOnly'] != null && only.value !== v['__noteOnly']) only.value = v['__noteOnly'];
+  }
+
+  function fitSheet() {
+    if (sheet.hidden) return;
+    var vvh = (vv && vv.height) ? vv.height : window.innerHeight;
+    var vtop = (vv && vv.offsetTop) ? vv.offsetTop : 0;
+    var kb = Math.max(0, Math.round(window.innerHeight - vvh - vtop));
+    sheet.style.setProperty('--kb', kb + 'px');
+    sheet.style.maxHeight = Math.round(vvh * 0.92) + 'px';
+    var act = document.activeElement;
+    if (act && sheetBody.contains(act) && act.getBoundingClientRect) {
+      var r = act.getBoundingClientRect();
+      var sr = sheet.getBoundingClientRect();
+      if (r.bottom > sr.bottom - 12) sheet.scrollTop += (r.bottom - sr.bottom + 28);
+      else if (r.top < sr.top + 12) sheet.scrollTop -= (sr.top + 12 - r.top);
+    }
+  }
+
+  function onViewportChange() { fitSheet(); }
+
+  if (vv) {
+    vv.addEventListener('resize', onViewportChange);
+    vv.addEventListener('scroll', onViewportChange);
+  }
+  window.addEventListener('resize', onViewportChange);
+  window.addEventListener('orientationchange', function () { setTimeout(onViewportChange, 140); });
+
   function openSheet(title, html) {
     sheetTitle.textContent = title;
     sheetBody.innerHTML = html;
     sheet.hidden = false;
     backdrop.hidden = false;
     document.body.style.overflow = 'hidden';
-    /* بنركّز على الحقول بس — الزرار الأول ما ياخدش حلقة تركيز على الموبايل. */
-    var first = sheetBody.querySelector('input, select, textarea');
-    if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 60);
+    sheetCommitted = false;
+    sheet.scrollTop = 0;
+    fitSheet();
+    snapshotDraft();
   }
 
-  function closeSheet() {
+  function closeSheet(force) {
+    if (!force && sheetDirty()) {
+      if (!confirm('في كلام مكتوب لسه مااتحفظش. تقفل من غير حفظ؟')) return;
+    }
     sheet.hidden = true;
     backdrop.hidden = true;
     document.body.style.overflow = '';
+    sheet.style.removeProperty('--kb');
+    sheet.style.maxHeight = '';
+    formDraft = null;
+    sheetCommitted = false;
   }
+
+  sheetBody.addEventListener('input', trackDraft);
+  sheetBody.addEventListener('change', trackDraft);
 
   function fieldHtml(label, name, value, type, placeholder) {
     return '<div class="field"><label for="f-' + name + '">' + esc(label) + '</label>' +
@@ -974,6 +1057,7 @@
   }
 
   function readForm() {
+    sheetCommitted = true;
     var out = {};
     sheetBody.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (el) {
       out[el.name] = el.value.trim();
@@ -1344,6 +1428,7 @@
       var box = document.getElementById('f-note-only');
       var target = noteTarget(nkind, nid);
       if (target) {
+        sheetCommitted = true;
         target.note = box ? box.value.trim() : '';
         var anchorSel = '[data-note="' + nkind + ':' + nid + '"]';
         withAnchor(anchorSel, function () { save(); closeSheet(); render(); });
@@ -1356,6 +1441,7 @@
       var nc = el.getAttribute('data-note-clear').split(':');
       var ctarget = noteTarget(nc[0], nc.slice(1).join(':'));
       if (ctarget) {
+        sheetCommitted = true;
         withAnchor('[data-note="' + nc[0] + ':' + nc.slice(1).join(':') + '"]', function () { ctarget.note = ''; save(); closeSheet(); render(); });
         toast('الملاحظة اتمسحت');
       }

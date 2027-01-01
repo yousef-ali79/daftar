@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>دفتر يوسف</title>
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex" />
+<meta name="googlebot" content="noindex, nofollow" />
+<meta name="referrer" content="no-referrer" />
+<meta name="theme-color" content="#0A0E1A" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="apple-touch-icon" href="./icons/icon-192.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./styles.css?v=52t" />
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="./" aria-label="دفتر يوسف">
+      <span class="brand-mark" aria-hidden="true">ي</span>
+      <span class="brand-text">
+        <span class="brand-name">دفتر يوسف</span>
+        <span class="brand-sub">بودكاست · كتب · تلفزيون</span>
+      </span>
+    </a>
+    <div class="topbar-tools">
+      <button class="icon-btn" id="refresh-btn" aria-label="تحديث الموقع" title="تحديث">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 5.9"/><path d="M20 4v7h-7"/></svg>
+      </button>
+      <button class="icon-btn" id="search-toggle" aria-label="بحث" aria-expanded="false" title="بحث">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      </button>
+      <button class="icon-btn" id="data-menu-btn" aria-label="بيانات الدفتر" aria-expanded="false" title="بيانات الدفتر">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 3v3m0 12v3M4.2 7.5l2.6 1.5m10.4 6 2.6 1.5M4.2 16.5l2.6-1.5m10.4-6 2.6-1.5"/><circle cx="12" cy="12" r="3.4"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="searchbar" id="searchbar" hidden>
+    <label class="sr-only" for="q">ابحث في الدفتر</label>
+    <input id="q" type="search" placeholder="ابحث بالاسم، المؤلف، المدة…" autocomplete="off" spellcheck="false" />
+    <button class="search-clear" id="search-clear" type="button" hidden>مسح</button>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="أقسام الدفتر"></nav>
+</header>
+
+<main class="shell" id="main">
+  <div id="view" class="view"></div>
+</main>
+
+<footer class="foot">
+  <span class="foot-rule" aria-hidden="true"></span>
+  <p>دفتر يوسف · <span id="foot-count">—</span></p>
+  <p class="foot-hint" id="sync-state">كل تعديل يُحفظ على هذا الجهاز تلقائيًا.</p>
+</footer>
+
+<div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+  <div class="sheet-head">
+    <h2 class="sheet-title" id="sheet-title">—</h2>
+    <button class="icon-btn" id="sheet-close" aria-label="إغلاق">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </div>
+  <div class="sheet-body" id="sheet-body"></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+(function(){
+  var MOCK_KEY='mock:store', MOCK_URL='https://mock.local/store', PASS='testpass';
+  function readDoc(){ try{ return JSON.parse(localStorage.getItem(MOCK_KEY)||'null')||{ok:true,seq:0,collections:{}}; }catch(e){ return {ok:true,seq:0,collections:{}}; } }
+  function writeDoc(d){ localStorage.setItem(MOCK_KEY, JSON.stringify(d)); }
+  function enc(s){ return new TextEncoder().encode(s); }
+  function b64(b){ return btoa(String.fromCharCode.apply(null,new Uint8Array(b))); }
+  function deriveKey(p){
+    return crypto.subtle.digest('SHA-256', enc('daftar-yousef|'+p)).then(function(dig){
+      var salt=new Uint8Array(dig).slice(0,16);
+      return crypto.subtle.importKey('raw',enc(p),'PBKDF2',false,['deriveKey']).then(function(b){
+        return crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:100000,hash:'SHA-256'},b,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+      });
+    });
+  }
+  function seal(k,aad,text){
+    var iv=new Uint8Array(12); crypto.getRandomValues(iv);
+    return crypto.subtle.encrypt({name:'AES-GCM',iv:iv,additionalData:enc(aad)},k,enc(text)).then(function(ct){
+      var out=new Uint8Array(iv.length+ct.byteLength); out.set(iv,0); out.set(new Uint8Array(ct),iv.length); return b64(out);
+    });
+  }
+  var EPS=[
+    {id:'ep-1',podcast:'فاهم بودكاست',episode:'لازم تتحرر - التحرر من التفاهة | مع الشيخ/ أمجد سمير',number:'55',duration:'01:46',start:'2026-12-28',end:'',days:'',note:'مفيش وقت تضيعه، احنا عندنا وقت قليل قوي ننجز فيه — خطوات عملية للتحرر: الدعاء، الصحبة، والتخلص من كل شيء يؤدي إلى التفاهة',rating:0},
+    {id:'ep-2',podcast:'فاهم بودكاست',episode:'العادات السبع للناس الأكثر فعالية',number:'54',duration:'34 د',start:'2026-12-25',end:'',days:'',note:'',rating:4},
+    {id:'ep-3',podcast:'فاهم بودكاست',episode:'How Dr Najeeb become a global medical educator',number:'52',duration:'34 min.',start:'2025-12-11',end:'',days:'',note:'قصة حياة دكتور نجيب',rating:5}
+  ];
+  var BKS=[
+    {id:'bk-1',section:'روايات',book:'العادات الذرية',author:'جيمس كلير',nationality:'أمريكي',kind:'تطوير',year:'2018',pages:'320',note:'التحسين 1% كل يوم — النظام أهم من الهدف',rating:5,end:'2026-12-20'},
+    {id:'bk-2',section:'روايات',book:'فن اللامبالاة',author:'مارك مانسون',nationality:'أمريكي',kind:'تطوير',year:'2016',pages:'250',note:'',rating:4,end:'2026-12-10'}
+  ];
+  var TVS=[{id:'tv-1',section:'مسلسلات',title:'Breaking Bad',genre:'Drama',year:'2008',part:'S. 1',count:'7',country:'US',character:'',note:'',rating:5,start:'2026-12-01',end:''}];
+  function seed(){
+    var d=readDoc(); if(d.collections && Object.keys(d.collections).length) return Promise.resolve(d);
+    return deriveKey(PASS).then(function(k){
+      var jobs=[];
+      EPS.forEach(function(e){ jobs.push(['v_episodes',e.id,{podcast:e.podcast,episode:e.episode,number:e.number,duration:e.duration,start:e.start,end:e.end,days:e.days,note:e.note,rating:e.rating}]); });
+      BKS.forEach(function(b){ var c=Object.assign({},b); delete c.id; jobs.push(['v_books',b.id,c]); });
+      TVS.forEach(function(v){ var c=Object.assign({},v); delete c.id; jobs.push(['v_tv',v.id,c]); });
+      return Promise.all(jobs.map(function(j){ return seal(k,j[0]+'|'+j[1],JSON.stringify(j[2])).then(function(p){ return {c:j[0],id:j[1],enc:p}; }); })).then(function(p){
+        var cols={}; p.forEach(function(r){ (cols[r.c]=cols[r.c]||[]).push({id:r.id,enc:r.enc}); });
+        var doc={ok:true,seq:1,collections:cols}; writeDoc(doc); return doc;
+      });
+    });
+  }
+  function applyOps(doc,ops){ doc.seq=(doc.seq||0)+1; ops.forEach(function(op){ if(!op||!op.c) return; var list=doc.collections[op.c]=doc.collections[op.c]||[]; var at=-1; for(var i=0;i<list.length;i++) if(list[i]&&list[i].id===op.id){at=i;break;} var pr=op.props||{};
+    if(op.op==='add'){ if(at>=0) list[at]=Object.assign({id:op.id},pr); else list.push(Object.assign({id:op.id},pr)); }
+    else if(op.op==='update'){ if(at>=0) list[at]=Object.assign(list[at],pr); else list.push(Object.assign({id:op.id},pr)); }
+    else if(op.op==='remove'){ doc.collections[op.c]=list.filter(function(x){return x.id!==op.id;}); } }); return doc; }
+  var realFetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    var url=typeof input==='string'?input:(input&&input.url);
+    if(!url||url.indexOf(MOCK_URL)!==0) return realFetch(input,init);
+    return seed().then(function(doc){ var u=new URL(url), q=u.searchParams.get('q');
+      if(q){ doc=applyOps(doc,(JSON.parse(q)||{}).ops||[]); writeDoc(doc); }
+      return new Response(JSON.stringify(doc),{status:200,headers:{'content-type':'application/json'}}); });
+  };
+  try{ localStorage.setItem('daftar:key', JSON.stringify({k:PASS,u:MOCK_URL,t:'t'})); }catch(e){}
+  setTimeout(function(){ var t=document.querySelector('[data-tab=podcasts]'); if(t) t.click();
+    setTimeout(function(){ var h=document.querySelector('.card-head'); if(h) h.click(); }, 500); }, 3000);
+})();
+</script>
+<script src="./lock.js?v=52t"></script>
+</body>
+</html>
