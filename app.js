@@ -684,8 +684,11 @@
         '<h3 class="tile-title">' + esc(t.title || 'بدون عنوان') + '</h3>' +
         '<p class="tile-sub">' + esc(t.genre || '') + '</p>' +
         (tags.length ? '<div class="tile-tags" style="margin-top:9px">' + tags.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' : '') +
+        (has(t.note) ? noteLine('tv', t) : '') +
         '<div class="tile-foot">' + (Number(t.rating) ? stars(t.rating) : '<span class="badge">بدون تقييم</span>') +
         (has(t.end) ? '<span class="badge">' + esc(date(t.end)) + '</span>' : '<span class="badge badge-open">مكمل</span>') +
+        '<button class="note-btn' + (has(t.note) ? ' has-note' : '') + '" data-note="tv:' + esc(t.id) + '" aria-label="' + (has(t.note) ? 'افتح الملاحظة' : 'اكتب ملاحظة') + '">' +
+        noteGlyph() + '</button>' +
         '<button class="dots" data-more="tv:' + esc(t.id) + '" aria-label="أوامر العمل" aria-haspopup="dialog">' +
         '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>' +
         '</div></article>';
@@ -1068,7 +1071,7 @@
   }
 
   function noteTarget(kind, id) {
-    var list = kind === 'book' ? state.books : state.episodes;
+    var list = kind === 'book' ? state.books : kind === 'tv' ? state.tv : state.episodes;
     return list.filter(function (x) { return x.id === id; })[0];
   }
 
@@ -1093,7 +1096,7 @@
     var html = '<div class="note-sheet-head">' +
       '<p class="note-sheet-title">' + esc(label) + '</p>' +
       (sub ? '<p class="note-sheet-sub">' + esc(sub) + '</p>' : '') + '</div>' +
-      '<div class="field"><label for="f-note-only">' + (kind === 'book' ? 'اللي استفدته من الكتاب' : 'اللي استفدته من الحلقة') + '</label>' +
+      '<div class="field"><label for="f-note-only">' + (kind === 'book' ? 'اللي استفدته من الكتاب' : kind === 'tv' ? 'اللي استفدته من العمل' : 'اللي استفدته من الحلقة') + '</label>' +
       '<textarea id="f-note-only" rows="5" placeholder="سطر أو اتنين…">' + esc(item.note || '') + '</textarea></div>' +
       '<div class="sheet-actions">' +
       '<button class="btn btn-gold" data-note-save="' + kind + ':' + esc(id) + '">حفظ الملاحظة</button>' +
@@ -1167,10 +1170,11 @@
       if (!values.book) { toast('اكتب اسم الكتاب'); return; }
       if (id) replaceIn('books', bk); else state.books.push(bk);
     } else if (kind === 'tv') {
+      var prevTv = id ? state.tv.filter(function (x) { return x.id === id; })[0] : null;
       var tv = { id: id || uid('tv'), section: values.section || 'مسلسلات', title: values.title || 'بدون عنوان',
         genre: values.genre || '', year: values.year || '', part: values.part || '', count: values.count || '',
         country: values.country || '', character: values.character || '', start: values.start || '', end: values.end || '',
-        rating: Number(values.rating) || 0 };
+        note: prevTv && prevTv.note ? prevTv.note : '', rating: Number(values.rating) || 0 };
       if (!values.title) { toast('اكتب اسم العمل'); return; }
       if (id) replaceIn('tv', tv); else state.tv.push(tv);
     } else if (kind === 'author') {
@@ -1280,6 +1284,16 @@
       return;
     }
 
+    if ((el = t.closest('[data-note]'))) {
+      var nt = el.getAttribute('data-note').split(':');
+      openNoteSheet(nt[0], nt.slice(1).join(':'));
+      return;
+    }
+    if ((el = t.closest('[data-more]'))) {
+      var mk = el.getAttribute('data-more').split(':');
+      openActionsSheet(mk[0], mk.slice(1).join(':'));
+      return;
+    }
     if ((el = t.closest('[data-edit]'))) {
       var ep0 = el.getAttribute('data-edit').split(':');
       openForm(ep0[0], ep0.slice(1).join(':'));
@@ -1298,11 +1312,6 @@
 
     if ((el = t.closest('[data-ep-edit]'))) { openEpisodeForm(el.getAttribute('data-ep-edit')); return; }
 
-    if ((el = t.closest('[data-more]'))) {
-      var mk = el.getAttribute('data-more').split(':');
-      openActionsSheet(mk[0], mk.slice(1).join(':'));
-      return;
-    }
     if ((el = t.closest('[data-more-edit]'))) {
       var me = el.getAttribute('data-more-edit').split(':');
       closeSheet();
@@ -1328,11 +1337,6 @@
       return;
     }
 
-    if ((el = t.closest('[data-note]'))) {
-      var nt = el.getAttribute('data-note').split(':');
-      openNoteSheet(nt[0], nt.slice(1).join(':'));
-      return;
-    }
 
     if ((el = t.closest('[data-note-save]'))) {
       var ns = el.getAttribute('data-note-save').split(':');

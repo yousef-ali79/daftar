@@ -775,7 +775,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=50tt';
+    s.src = './app.js?v=50';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');

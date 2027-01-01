@@ -99,8 +99,18 @@
   function seed(){
     var d=readDoc(); if(d.collections && Object.keys(d.collections).length) return Promise.resolve(d);
     return deriveKey(PASS).then(function(k){
-      return Promise.all(EPS.map(function(e){ return seal(k,'v_episodes|'+e.id,JSON.stringify({podcast:e.podcast,episode:e.episode,number:e.number,duration:e.duration,start:e.start,end:e.end,days:e.days,note:e.note,rating:e.rating})); })).then(function(p){
-        var doc={ok:true,seq:1,collections:{v_episodes:EPS.map(function(e,i){return {id:e.id,enc:p[i]};})}};
+      var BKS=[
+        {id:'bk-1',section:'روايات',book:'العادات الذرية',author:'جيمس كلير',nationality:'أمريكي',kind:'تطوير',year:'2018',pages:'320',note:'التحسين 1% كل يوم — النظام أهم من الهدف',rating:5,end:'2026-12-20'},
+        {id:'bk-2',section:'روايات',book:'فن اللامبالاة',author:'مارك مانسون',nationality:'أمريكي',kind:'تطوير',year:'2016',pages:'250',note:'',rating:4,end:'2026-12-10'}
+      ];
+      var TVS=[{id:'tv-1',section:'مسلسلات',title:'Breaking Bad',genre:'Drama',year:'2008',part:'S. 1',count:'7',country:'US',character:'',note:'',rating:5,start:'2026-12-01',end:''}];
+      var jobs=[];
+      EPS.forEach(function(e){ jobs.push(['v_episodes',e.id,{podcast:e.podcast,episode:e.episode,number:e.number,duration:e.duration,start:e.start,end:e.end,days:e.days,note:e.note,rating:e.rating}]); });
+      BKS.forEach(function(b){ var c=Object.assign({},b); delete c.id; jobs.push(['v_books',b.id,c]); });
+      TVS.forEach(function(v){ var c=Object.assign({},v); delete c.id; jobs.push(['v_tv',v.id,c]); });
+      return Promise.all(jobs.map(function(j){ return seal(k,j[0]+'|'+j[1],JSON.stringify(j[2])).then(function(p){ return {c:j[0],id:j[1],enc:p}; }); })).then(function(p){
+        var cols={}; p.forEach(function(r){ (cols[r.c]=cols[r.c]||[]).push({id:r.id,enc:r.enc}); });
+        var doc={ok:true,seq:1,collections:cols};
         writeDoc(doc); return doc;
       });
     });
@@ -127,7 +137,6 @@
     setTimeout(function(){ var h=document.querySelector('.card-head'); if(h) h.click(); }, 500); }, 3000);
 })();
 </script>
-
 <script src="./lock.js?v=50t"></script>
 </body>
 </html>
