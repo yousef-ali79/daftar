@@ -530,9 +530,12 @@
               (has(e.note) ? noteLine('episode', e) : '') +
               '</span><span class="ep-side">' + (Number(e.rating) ? stars(e.rating) : '<span class="badge">بدون تقييم</span>') +
               (!has(e.end) ? '<span class="badge badge-open">مكمل</span>' : '') +
+              '<span class="ep-acts">' +
+              '<button class="note-btn' + (has(e.note) ? ' has-note' : '') + '" data-note="episode:' + esc(e.id) + '" aria-label="' + (has(e.note) ? 'افتح الملاحظة' : 'اكتب ملاحظة') + '">' +
+              noteGlyph() + '</button>' +
               '<button class="dots" data-more="episode:' + esc(e.id) + '" aria-label="أوامر الحلقة" aria-haspopup="dialog">' +
               '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>' +
-              '</span></li>';
+              '</span></span></li>';
           }).join('') + '</ul>';
         } else {
           html += '<p class="section-note">لسه مفيش حلقات للبودكاست ده.</p>';
@@ -633,6 +636,8 @@
         '<div class="tile-foot">' + (Number(b.rating) ? stars(b.rating) : '<span class="badge">بدون تقييم</span>') +
         '<span style="display:flex;align-items:center;gap:8px">' +
         (has(b.end) ? '<span class="badge">' + esc(date(b.end)) + '</span>' : '<span class="badge badge-open">' + (d ? 'مكمل' : 'لسه') + '</span>') +
+        '<button class="note-btn' + (has(b.note) ? ' has-note' : '') + '" data-note="book:' + esc(b.id) + '" aria-label="' + (has(b.note) ? 'افتح الملاحظة' : 'اكتب ملاحظة') + '">' +
+        noteGlyph() + '</button>' +
         '<button class="dots" data-more="book:' + esc(b.id) + '" aria-label="أوامر الكتاب" aria-haspopup="dialog">' +
         '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></span>' +
         '</div></article>';
@@ -1069,6 +1074,10 @@
 
   /* سطر الملاحظة: ظاهر دايمًا تحت الميتا، سطرين بحد أقصى، وبيفتح ورقة
      الملاحظة لوحده — مش نموذج الحلقة. */
+  function noteGlyph() {
+    return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2Z"/></svg>';
+  }
+
   function noteLine(kind, item) {
     var key = kind + ':' + item.id;
     return '<button type="button" class="note-line" data-note="' + esc(key) + '" aria-label="افتح الملاحظة">' +
@@ -1119,11 +1128,6 @@
       '<button class="menu-act" data-more-edit="' + kind + ':' + esc(id) + '">' +
       '<span class="menu-ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>' +
       esc(editLabel) + '</button>' +
-      (kind !== 'tv' && kind !== 'author'
-        ? '<button class="menu-act" data-more-note="' + kind + ':' + esc(id) + '">' +
-          '<span class="menu-ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2Z"/></svg></span>' +
-          (has(item.note) ? 'الملاحظة' : 'ملاحظة') + '</button>'
-        : '') +
       (canDelete
         ? '<button class="menu-act menu-danger" data-more-del="' + kind + ':' + esc(id) + '">' +
           '<span class="menu-ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></span>' +
