@@ -18,7 +18,7 @@
   var META_ID = 'check';
   var AAD_META = 'daftar-meta';
   var ITER = 100000;
-  var BUILD = 'v37';
+  var BUILD = 'v38';
   var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
 
   /* المخزن مش سِر: بيرجّع شفرة بس، ومن غير المفتاح مفيش حاجة تتقرا.
@@ -505,12 +505,20 @@
             try { pending = localStorage.getItem('daftar-yousef:pending') === '1'; } catch (e) {}
             var badIds = (full && full.badIds) || [];
             rememberList('daftar:skipped', badIds.map(function (b) { return b.coll + '/' + b.id; }));
+            /* نسخة الجهاز قبل ما نكتب فوقها — هي اللي فيها العناصر التالفة سليمة. */
+            var snapshot = null;
+            try { snapshot = JSON.parse(localStorage.getItem(APP_STATE) || 'null'); } catch (e) {}
             /* لو فيه تعديلات مش مرفوعة، منلمسش نسخة الجهاز — التطبيق هيدمجها بنفسه. */
             if (full && full.ok && !pending) cacheState(full.collections);
             loadApp();
             /* إصلاح السجلات التالفة من النسخة السليمة اللي على الجهاز. */
             if (badIds.length) {
-              healBroken(badIds).then(function (healed) { rememberList('daftar:healed', healed); });
+              healBroken(badIds, snapshot).then(function (healed) {
+                rememberList('daftar:healed', healed);
+                if (healed && healed.length) {
+                  try { window.dispatchEvent(new Event('daftar:online')); } catch (e) {}
+                }
+              });
             }
           });
         });
@@ -552,10 +560,10 @@
 
   /* سجل تالف واحد مايوقفش الفتح. ولو عندنا نسخة سليمة على الجهاز،
      بنعيد تشفيره ونكتبه فوق السجل التالف من غير تدخّل. */
-  function healBroken(badIds) {
+  function healBroken(badIds, snapshot) {
     if (!badIds || !badIds.length) return Promise.resolve([]);
-    var st = null;
-    try { st = JSON.parse(localStorage.getItem(APP_STATE) || 'null'); } catch (e) {}
+    var st = snapshot || null;
+    if (!st) { try { st = JSON.parse(localStorage.getItem(APP_STATE) || 'null'); } catch (e) {} }
     var wire = [], healed = [];
     badIds.forEach(function (b) {
       var plain = b.coll.indexOf('v_') === 0 ? b.coll.slice(2) : b.coll;
@@ -674,7 +682,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=37';
+    s.src = './app.js?v=38';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
