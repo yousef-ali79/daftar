@@ -618,7 +618,8 @@ body {
 
 .add-fab {
   position: fixed;
-  inset-block-end: 22px;
+  /* فوق مؤشّر الآيفون (home indicator) في الحالتين: تاب أو أيقونة. */
+  inset-block-end: calc(22px + env(safe-area-inset-bottom, 0px));
   inset-inline-start: 20px;
   z-index: 30;
   height: 50px;

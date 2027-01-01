@@ -18,7 +18,7 @@
   var META_ID = 'check';
   var AAD_META = 'daftar-meta';
   var ITER = 100000;
-  var BUILD = 'v46';
+  var BUILD = 'v48';
   var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
 
   /* المخزن مش سِر: بيرجّع شفرة بس، ومن غير المفتاح مفيش حاجة تتقرا.
@@ -775,7 +775,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=46';
+    s.src = './app.js?v=48';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
@@ -916,7 +916,18 @@
     btn.setAttribute('aria-label', 'اللينك والمفتاح');
     btn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>';
     btn.addEventListener('click', openSheet);
-    document.body.appendChild(btn);
+    /* المفتاح مش فعل أساسي: مكانه في الشريط اللي فوق مع باقي الأيقونات،
+       عشان الركن اللي تحت يبقى لزرار الإضافة لوحده. */
+    var tools = document.querySelector('.topbar-tools');
+    if (tools) {
+      btn.className = 'icon-btn';
+      btn.style.position = 'static';
+      btn.style.inset = 'auto';
+      btn.style.color = '#d9b978';
+      tools.insertBefore(btn, tools.firstChild);
+    } else {
+      document.body.appendChild(btn);
+    }
   }
 
   function openSheet() {

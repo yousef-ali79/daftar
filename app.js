@@ -839,8 +839,16 @@
     else html = viewTv(state);
 
     if (ui.tab === 'podcasts') {
-      html += '<button class="add-fab" data-add="episode">' +
-        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>حلقة</button>';
+      /* الزرار بيقول اللي هيضيفه فعلًا: بودكاست في القائمة، وحلقة جوه بودكاست. */
+      var openPod = null;
+      Object.keys(ui.open).forEach(function (k) {
+        if (ui.open[k] && k.indexOf('pod:') === 0) openPod = k.slice(4);
+      });
+      html += openPod
+        ? '<button class="add-fab" data-add-episode="' + esc(openPod) + '">' +
+          '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>حلقة</button>'
+        : '<button class="add-fab" data-add="podcast">' +
+          '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>بودكاست</button>';
     } else if (ui.tab === 'books') {
       var addKind = ui.bookView === 'authors' ? 'author' : 'book';
       html += '<button class="add-fab" data-add="' + addKind + '"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' +
