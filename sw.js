@@ -1,10 +1,10 @@
-const CACHE = 'daftar-v31';
+const CACHE = 'daftar-v32';
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=31',
-  './lock.js?v=31',
-  './app.js?v=31',
+  './styles.css?v=32',
+  './lock.js?v=32',
+  './app.js?v=32',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png'

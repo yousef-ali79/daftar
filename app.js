@@ -1429,7 +1429,10 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
+      navigator.serviceWorker.register('./sw.js').then(function (reg) {
+        /* نسخة جديدة تاخد مكان القديمة من غير ما نطلب منه يمسح أي حاجة. */
+        try { reg.update(); } catch (e) {}
+      }).catch(function () {});
     });
   }
 })();

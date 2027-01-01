@@ -249,12 +249,15 @@
     });
   }
 
-  /* ثلاث محاولات بتباعد قصير: الموبايل بيسقط أول طلب كتير. */
+  /* نافذة أطول: Apps Script بعد سكون ممكن ياخد ثواني، والشبكة على الموبايل
+     بتسقط أول طلب كتير. بنسجّل سبب آخر فشل عشان يبان للمستخدم. */
+  var lastReason = '';
   function fetchDocRetry(c) {
-    var waits = [0, 900, 2400];
+    var waits = [0, 1500, 4000, 9000];
     var i = 0;
     function attempt() {
       return fetchDoc(c).catch(function (err) {
+        lastReason = (err && err.message) || 'network';
         i++;
         if (i >= waits.length) throw err;
         return new Promise(function (res) { setTimeout(res, waits[i]); }).then(attempt);
@@ -458,7 +461,10 @@
           installShim(cred);
           window.__STORE = { url: cred.u, token: cred.t || '' };
           return decryptDoc(doc).then(function (full) {
-            if (full && full.ok) cacheState(full.collections);
+            var pending = false;
+            try { pending = localStorage.getItem('daftar-yousef:pending') === '1'; } catch (e) {}
+            /* لو فيه تعديلات مش مرفوعة، منلمسش نسخة الجهاز — التطبيق هيدمجها بنفسه. */
+            if (full && full.ok && !pending) cacheState(full.collections);
             loadApp();
           });
         });
@@ -500,41 +506,92 @@
      المخزن ونقول للتطبيق يرفع اللي على الجهاز. */
   function startReconnect() {
     if (verified) return;
-    var busy = false;
+    var busy = false, keyProblem = false;
     function tick() {
       if (verified || busy) return;
       busy = true;
       fetchDoc(cred)
-        .then(function (doc) { return keyWorks(doc).then(function (ok) { return ok ? doc : null; }); })
         .then(function (doc) {
+          return keyWorks(doc).then(function (ok) { return { doc: doc, ok: ok }; });
+        })
+        .then(function (res) {
           busy = false;
-          if (!doc) { setTimeout(tick, 15000); return; }
+          if (!res.ok) {
+            /* المخزن وصل، بس المفتاح اللي على الجهاز مش بيفتحه.
+               مفيش فايدة من إعادة المحاولة — لازم كلمة السر الحالية. */
+            keyProblem = true;
+            showOfflineBar('key', '');
+            return;
+          }
+          keyProblem = false;
           verified = true;
           noteSuccess();
           window.__STORE = { url: cred.u, token: cred.t || '' };
-          var bar = document.getElementById('dfr-offline');
-          if (bar) bar.parentNode && bar.parentNode.removeChild(bar);
+          removeOfflineBar();
           try { window.dispatchEvent(new Event('daftar:online')); } catch (e) {}
         })
-        .catch(function () { busy = false; setTimeout(tick, 15000); });
+        .catch(function (err) {
+          busy = false;
+          lastReason = (err && err.message) || 'network';
+          showOfflineBar('net', lastReason);
+          setTimeout(tick, 15000);
+        });
     }
+    window.__LOCK_RETRY = tick;
     window.addEventListener('online', tick);
     setTimeout(tick, 15000);
   }
 
+  /* شريط واضح: سبب المشكلة + زرار محاولة فورية. */
+  function removeOfflineBar() {
+    var bar = document.getElementById('dfr-offline');
+    if (bar && bar.parentNode) bar.parentNode.removeChild(bar);
+  }
+
+  function showOfflineBar(kind, why) {
+    var bar = document.getElementById('dfr-offline');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'dfr-offline';
+      document.body.appendChild(bar);
+    }
+    var msg = kind === 'key'
+      ? 'المفتاح اللي على الجهاز مش بيفتح المخزن'
+      : 'مش متصل — دي آخر نسخة محفوظة على الجهاز';
+    var label = kind === 'key' ? 'اكتب كلمة السر' : 'جرّب تاني';
+    bar.innerHTML = '';
+    var span = document.createElement('span');
+    span.className = 'dfr-msg';
+    span.textContent = msg;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'dfr-retry';
+    btn.textContent = label;
+    btn.addEventListener('click', function () {
+      if (kind === 'key') { document.documentElement.classList.remove('open'); showLock('', false); return; }
+      btn.disabled = true;
+      btn.textContent = 'بجرّب…';
+      if (window.__LOCK_RETRY) window.__LOCK_RETRY();
+      setTimeout(function () { btn.disabled = false; btn.textContent = 'جرّب تاني'; }, 3000);
+    });
+    bar.appendChild(span);
+    bar.appendChild(btn);
+    if (why) {
+      var small = document.createElement('span');
+      small.className = 'dfr-why';
+      small.textContent = 'السبب: ' + why;
+      bar.appendChild(small);
+    }
+  }
+
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=31';
+    s.src = './app.js?v=32';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
       document.documentElement.classList.add('open');
-      if (offline) {
-        var bar = document.createElement('div');
-        bar.id = 'dfr-offline';
-        bar.textContent = 'مش متصل — دي آخر نسخة محفوظة على الجهاز';
-        document.body.appendChild(bar);
-      }
+      if (offline) showOfflineBar('net', lastReason || 'network');
       mountControl();
     };
     document.body.appendChild(s);
@@ -549,7 +606,12 @@
       'html.locked body > .sheet,html.locked body > .sheet-backdrop,html.locked body > .toast,html.locked body > .grain{display:none!important}',
       'html.open body > #dfr-lock{display:none!important}',
       '#dfr-offline{position:fixed;inset-block-start:0;inset-inline:0;z-index:65;padding:7px 12px;text-align:center;',
-      'font-size:11.5px;color:#1a1408;background:linear-gradient(180deg,#e6cb92,#d9b978)}',
+      'font-size:11.5px;color:#1a1408;background:linear-gradient(180deg,#e6cb92,#d9b978);display:flex;gap:8px;',
+      'align-items:center;justify-content:center;flex-wrap:wrap}',
+      '#dfr-offline .dfr-msg{font-weight:600}',
+      '#dfr-offline button{height:26px;padding:0 12px;border-radius:999px;border:1px solid rgba(26,20,8,.35);',
+      'background:rgba(255,255,255,.55);color:#1a1408;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}',
+      '#dfr-offline .dfr-why{opacity:.7;font-size:10.5px}',
       '#dfr-lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:28px 20px 40px;box-sizing:border-box}',
       '#dfr-lock .lock-card{width:100%;max-width:380px;text-align:center}',
       '#dfr-lock .lock-mark{width:62px;height:62px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;',
