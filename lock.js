@@ -18,6 +18,7 @@
   var META_ID = 'check';
   var AAD_META = 'daftar-meta';
   var ITER = 100000;
+  var BUILD = 'v35';
   var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
 
   /* المخزن مش سِر: بيرجّع شفرة بس، ومن غير المفتاح مفيش حاجة تتقرا.
@@ -555,7 +556,7 @@
         })
         .catch(function (err) {
           busy = false;
-          lastReason = (err && err.message) || 'network';
+          lastReason = describe(err, cred);
           showOfflineBar('net', lastReason);
           setTimeout(tick, 15000);
         });
@@ -581,6 +582,7 @@
     var msg = kind === 'key'
       ? 'المفتاح اللي على الجهاز مش بيفتح المخزن'
       : 'مش متصل — دي آخر نسخة محفوظة على الجهاز';
+    msg = msg + ' · ' + BUILD;
     var label = kind === 'key' ? 'اكتب كلمة السر' : 'جرّب تاني';
     bar.innerHTML = '';
     var span = document.createElement('span');
@@ -609,7 +611,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=34';
+    s.src = './app.js?v=35';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
@@ -727,9 +729,10 @@
 
     var note = document.createElement('p');
     note.className = 'lock-note';
-    note.textContent = isError
+    note.setAttribute('data-build', BUILD);
+    note.textContent = (isError
       ? 'لو كلمة السر صح وبرضه ظهرت الرسالة دي، يمكن النت قطع. جرّب تحديث الصفحة.'
-      : 'اكتب كلمة السر مرة واحدة على كل جهاز. الجهاز بيفضلها فاكرها بعد كده، وأيقونة الشاشة الرئيسية بتفتح على طول.';
+      : 'اكتب كلمة السر مرة واحدة على كل جهاز. الجهاز بيفضلها فاكرها بعد كده، وأيقونة الشاشة الرئيسية بتفتح على طول.') + ' · ' + BUILD;
 
     card.appendChild(mark);
     card.appendChild(h1);
