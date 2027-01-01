@@ -116,6 +116,40 @@
     });
   }
 
+  /* فحص الكريديبتال المحفوظة — من غير ما نعرض أي سر: أطوال و«يساوي/مش يساوي» بس. */
+  var DEF = { u: STORE, t: TOKEN };
+  function hostOf(u) { try { return new URL(u).host; } catch (e) { return '(مش عنوان)'; } }
+  function maskCred(c, label) {
+    if (!c) return [['الحالة', 'مفيش كريديبتال', 'bad']];
+    return [
+      ['موجود', 'نعم', 'ok'],
+      ['host بتاع u', hostOf(c.u)],
+      ['u = الافتراضي؟', c.u === DEF.u ? 'أيوه' : 'لأ — مختلف', c.u === DEF.u ? 'ok' : 'bad'],
+      ['t = الافتراضي؟', c.t === DEF.t ? 'أيوه' : 'لأ — مختلف', c.t === DEF.t ? 'ok' : 'bad'],
+      ['طول t', String((c.t || '').length)],
+      ['k موجود؟', c.k ? 'نعم' : 'لأ', c.k ? 'ok' : 'bad'],
+      ['طول k', String((c.k || '').length)]
+    ];
+  }
+  function idbGet(name) {
+    return new Promise(function (res) {
+      try {
+        var req = indexedDB.open('daftar-store', 1);
+        req.onupgradeneeded = function () { try { req.result.createObjectStore('kv'); } catch (e) {} };
+        req.onsuccess = function () {
+          var db = req.result;
+          try {
+            var tx = db.transaction('kv', 'readonly');
+            var rq = tx.objectStore('kv').get(name);
+            rq.onsuccess = function () { res(rq.result || null); };
+            rq.onerror = function () { res(null); };
+          } catch (e) { res(null); }
+        };
+        req.onerror = function () { res(null); };
+      } catch (e) { res(null); }
+    });
+  }
+
   function start() {
     out.innerHTML = '';
     var url = STORE + '?t=' + encodeURIComponent(TOKEN) + '&n=' + Date.now();
@@ -135,6 +169,23 @@
       ['الصفحة من', fromCache],
       ['العنوان', url]
     ]);
+    var hasHash = (location.hash || '').indexOf('k=') >= 0;
+    var lsCred = null;
+    try { lsCred = JSON.parse(localStorage.getItem('daftar:key') || 'null'); } catch (e) { lsCred = null; }
+    card('كريديبتال التطبيق — من localStorage', maskCred(lsCred, 'ls'));
+    idbGet('cred').then(function (idbCred) {
+      card('كريديبتال التطبيق — من IndexedDB', maskCred(idbCred, 'idb'));
+      var differs = 'مش معروف';
+      if (lsCred || idbCred) {
+        var a = lsCred || {}, b = idbCred || {};
+        differs = (a.u === b.u && a.t === b.t && (a.k || '').length === (b.k || '').length) ? 'لأ' : 'أيوه — المصدرين مختلفين';
+      }
+      card('المصدر', [
+        ['اللينك فيه مفتاح؟', hasHash ? 'أيوه (#k=)' : 'لأ'],
+        ['اللي التطبيق بياخده', hasHash ? 'من اللينك أولًا، وبعده المحفوظ' : 'من المحفوظ على الجهاز'],
+        ['المصدرين مختلفين؟', differs, differs === 'أيوه — المصدرين مختلفين' ? 'bad' : '']
+      ]);
+    });
     run('١) زي التطبيق بالحرف: cache: no-store', url, { cache: 'no-store' })
       .then(function () { return run('٢) mode: cors + cache: no-store', url, { mode: 'cors', cache: 'no-store' }); })
       .then(function () { return run('٣) mode: no-store (خيار مش معروف)', url, { mode: 'no-store' }); })

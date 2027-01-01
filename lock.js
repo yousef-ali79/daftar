@@ -275,8 +275,11 @@
       });
     }
     return attempt().catch(function (err) {
-      if (!c || !c.u || c.u === DEFAULT_STORE.u) throw err;
-      var alt = { k: c.k, u: DEFAULT_STORE.u, t: c.t || DEFAULT_STORE.t };
+      if (!c || !c.k) throw err;
+      /* العنوان أو التوكن المحفوظين ممكن يكونوا من نسخة قديمة. بنجرب
+         عنوان المخزن الحالي وتوكنه مع بعض، ولو نجحوا بنستبدل المحفوظ. */
+      if (c.u === DEFAULT_STORE.u && c.t === DEFAULT_STORE.t) throw err;
+      var alt = { k: c.k, u: DEFAULT_STORE.u, t: DEFAULT_STORE.t };
       return fetchDoc(alt).then(function (doc) {
         cred = alt;
         try { saveCred(alt); } catch (e) {}
@@ -606,7 +609,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=33';
+    s.src = './app.js?v=34';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
