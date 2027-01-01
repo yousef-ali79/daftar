@@ -172,6 +172,11 @@
     var hasHash = (location.hash || '').indexOf('k=') >= 0;
     var lsCred = null;
     try { lsCred = JSON.parse(localStorage.getItem('daftar:key') || 'null'); } catch (e) { lsCred = null; }
+    var lastErr = '';
+    try { lastErr = localStorage.getItem('daftar:lastErr') || ''; } catch (e) {}
+    card('آخر خطأ سجّله التطبيق', [
+      ['daftar:lastErr', lastErr || '(مفيش — التطبيق ما سجّلش خطأ لسه)', lastErr ? 'bad' : '']
+    ]);
     card('كريديبتال التطبيق — من localStorage', maskCred(lsCred, 'ls'));
     idbGet('cred').then(function (idbCred) {
       card('كريديبتال التطبيق — من IndexedDB', maskCred(idbCred, 'idb'));

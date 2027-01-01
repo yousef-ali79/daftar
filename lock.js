@@ -18,7 +18,7 @@
   var META_ID = 'check';
   var AAD_META = 'daftar-meta';
   var ITER = 100000;
-  var BUILD = 'v35';
+  var BUILD = 'v36';
   var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
 
   /* المخزن مش سِر: بيرجّع شفرة بس، ومن غير المفتاح مفيش حاجة تتقرا.
@@ -253,6 +253,15 @@
   /* نافذة أطول: Apps Script بعد سكون ممكن ياخد ثواني، والشبكة على الموبايل
      بتسقط أول طلب كتير. بنسجّل سبب آخر فشل عشان يبان للمستخدم. */
   var lastReason = '';
+  function rememberError(err, c) {
+    var text = describe(err, c);
+    var stack = '';
+    try { stack = String((err && err.stack) || '').split('\n')[1] || ''; } catch (e) {}
+    try {
+      localStorage.setItem('daftar:lastErr', text + (stack ? ' || ' + stack.slice(0, 160) : ''));
+    } catch (e) {}
+    return text;
+  }
   function describe(err, c) {
     var name = (err && err.name) || 'Error';
     var msg = (err && err.message) || 'unknown';
@@ -269,7 +278,7 @@
     var i = 0;
     function attempt() {
       return fetchDoc(c).catch(function (err) {
-        lastReason = describe(err, c);
+        lastReason = rememberError(err, c);
         i++;
         if (i >= waits.length) throw err;
         return new Promise(function (res) { setTimeout(res, waits[i]); }).then(attempt);
@@ -493,7 +502,9 @@
           });
         });
       })
-      .catch(function () {
+      .catch(function (err) {
+        /* أي فشل في السلسلة كلها بيتسجل بنصه الحقيقي، مش «network» جاهزة. */
+        lastReason = rememberError(err, cred);
         /* المخزن ما وصلش: نعرض آخر نسخة محفوظة بتحذير، وإلا شاشة القفل.
            عمرنا ما بنعرض دفتر فاضي.
            الأهم: نسخة localStorage هي الأحدث دايمًا (بتتكتب مع كل حفظ)،
@@ -556,7 +567,7 @@
         })
         .catch(function (err) {
           busy = false;
-          lastReason = describe(err, cred);
+          lastReason = rememberError(err, cred);
           showOfflineBar('net', lastReason);
           setTimeout(tick, 15000);
         });
@@ -611,7 +622,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=35';
+    s.src = './app.js?v=36';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
