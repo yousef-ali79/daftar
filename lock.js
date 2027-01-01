@@ -18,7 +18,7 @@
   var META_ID = 'check';
   var AAD_META = 'daftar-meta';
   var ITER = 100000;
-  var BUILD = 'v45';
+  var BUILD = 'v46';
   var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
 
   /* المخزن مش سِر: بيرجّع شفرة بس، ومن غير المفتاح مفيش حاجة تتقرا.
@@ -509,7 +509,10 @@
           saveCred(cred);
           installShim(cred);
           window.__STORE = { url: cred.u, token: cred.t || '' };
-          return decryptDoc(doc).then(function (full) {
+          /* التنضيف قبل أي رسم: دفعة واحدة، ومن غير أي حفظ من المستخدم معاها. */
+          return runDedupe(doc).then(function (cleanDoc) {
+            return decryptDoc(cleanDoc || doc);
+          }).then(function (full) {
             var pending = false;
             try { pending = localStorage.getItem('daftar-yousef:pending') === '1'; } catch (e) {}
             var badIds = (full && full.badIds) || [];
@@ -606,6 +609,87 @@
     try { localStorage.setItem(key, JSON.stringify(arr || [])); } catch (e) {}
   }
 
+  /* ---------- تنضيف التكرار ----------
+     المخزن بيقبل نسخ متعددة لنفس الـid. المفتاح عند التطبيق، فهو اللي
+     يقدر يفك كل نسخة ويقارن النص: لو كل النسخ بنفس المحتوى بيفضل واحدة،
+     ولو مختلفة مابنمسحش حاجة وبنبلّغ. ممنوع يشتغل وفيه تعديلات معلّقة. */
+
+  function dedupeCollection(name, list) {
+    var by = {}, order = [];
+    (list || []).forEach(function (it) {
+      if (!it || !it.id || !it.enc) return;
+      if (!by[it.id]) { by[it.id] = []; order.push(it.id); }
+      by[it.id].push(it);
+    });
+    var keep = [], conflicts = [], dups = [];
+    var chain = Promise.resolve();
+    order.forEach(function (id) {
+      chain = chain.then(function () {
+        var copies = by[id];
+        if (copies.length === 1) { keep.push(copies[0]); return; }
+        return Promise.all(copies.map(function (c) {
+          return decryptItem(name, id, c.enc)
+            .then(function (props) { return { rec: c, text: JSON.stringify(props) }; })
+            .catch(function () { return { rec: c, text: null }; });
+        })).then(function (dec) {
+          var texts = dec.map(function (d) { return d.text; });
+          var allReadable = texts.every(function (t) { return t !== null; });
+          var same = allReadable && texts.every(function (t) { return t === texts[0]; });
+          var chosen = dec[dec.length - 1].rec;
+          keep.push(chosen);
+          if (!same) conflicts.push(name + '/' + id);
+          else dups.push({ coll: name, id: id, enc: chosen.enc });
+        });
+      });
+    });
+    return chain.then(function () {
+      return { keep: keep, conflicts: conflicts, dups: dups, had: (list || []).length };
+    });
+  }
+
+  function runDedupe(doc) {
+    var pending = false;
+    try { pending = localStorage.getItem('daftar-yousef:pending') === '1'; } catch (e) {}
+    if (pending) {
+      rememberList('daftar:dedupe', { at: Date.now(), skipped: 'pending', before: {}, after: {}, conflicts: [] });
+      return Promise.resolve(doc);
+    }
+    var cols = doc.collections || {};
+    var names = Object.keys(cols).filter(function (n) { return n.indexOf('v_') === 0 && n !== META_COLL; });
+    var before = {}, conflicts = [], ops = [];
+    var chain = Promise.resolve();
+    names.forEach(function (name) {
+      chain = chain.then(function () {
+        return dedupeCollection(name, cols[name]).then(function (res) {
+          before[name] = res.had;
+          if (res.conflicts.length) conflicts = conflicts.concat(res.conflicts);
+          res.dups.forEach(function (d) {
+            ops.push({ op: 'remove', c: d.coll, id: d.id });
+            ops.push({ op: 'add', c: d.coll, id: d.id, props: { enc: d.enc } });
+          });
+          cols[name] = res.keep;
+        });
+      });
+    });
+    return chain.then(function () {
+      if (!ops.length) {
+        rememberList('daftar:dedupe', { at: Date.now(), before: before, after: before, conflicts: conflicts, written: 0 });
+        return doc;
+      }
+      var after = {};
+      names.forEach(function (n) { after[n] = (cols[n] || []).length; });
+      var payload = { ops: ops };
+      return rawFetch(storeUrl(cred, ops)).then(function (r) { return r.json(); }).then(function (res) {
+        if (!res || !res.ok) throw new Error('dedupe-write');
+        rememberList('daftar:dedupe', { at: Date.now(), before: before, after: after, conflicts: conflicts, written: ops.length / 2 });
+        return res;
+      }).catch(function (err) {
+        rememberList('daftar:dedupe', { at: Date.now(), before: before, after: before, conflicts: conflicts, error: String(err && err.message || err) });
+        return doc;
+      });
+    });
+  }
+
   /* أول ما النت يرجع: نتأكد من المفتاح على بيانات حقيقية، وبعدها نوصّل
      المخزن ونقول للتطبيق يرفع اللي على الجهاز. */
   function startReconnect() {
@@ -691,7 +775,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=45';
+    s.src = './app.js?v=46';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
