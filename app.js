@@ -1298,6 +1298,9 @@
 
   /* ---------- بيانات الدفتر ---------- */
 
+  /* مسار الاسترجاع الداخلي: بيتفعّل بالرابط ?recover=1 ومش ظاهر في أي قائمة. */
+  var RECOVER = /[?&]recover=1(&|$)/.test(location.search);
+
   function openDataMenu() {
     var html = '<p class="section-note" style="margin:0">التعديلات بتتحفظ على الجهاز ده تلقائيًا، وبتترفع على مخزنك لما النت يبقى موجود.</p>' +
       '<div class="sheet-actions" style="flex-wrap:wrap">' +
@@ -1305,10 +1308,13 @@
       '<button class="btn" data-import="1">دمج نسخة من ملف</button>' +
       '</div>' +
       '<p class="section-note" style="margin:14px 0 6px">الدمج بيضيف العناصر اللي في الملف وبيحدّث اللي بنفس الرقم — مش بيمسح حاجة من اللي عندك.</p>' +
-      '<div class="sheet-actions" style="flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)">' +
-      '<button class="btn btn-danger" data-reset="1">استبدال اللي على الجهاز بنسخة المخزن</button>' +
-      '</div>' +
-      '<p class="section-note" style="margin:8px 0 0;color:#ff9a7a">ده بيمسح أي تعديل على الجهاز لسه ماترفعش، ويجيب اللي في المخزن مكانه. محتاج تأكيد مرتين.</p>' +
+      /* مفيش زرار استبدال في الواجهة: القاعدة إن مفيش حاجة هو كتبها بتتستبدل
+         بنسخة أقدم. مسار الاسترجاع باقي للاستخدام الداخلي بس (?recover=1). */
+      (RECOVER ?
+        '<div class="sheet-actions" style="flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.08)">' +
+        '<button class="btn btn-danger" data-reset="1">استبدال اللي على الجهاز بنسخة المخزن</button>' +
+        '</div>' +
+        '<p class="section-note" style="margin:8px 0 0;color:#ff9a7a">ده بيمسح أي تعديل على الجهاز لسه ماترفعش، ويجيب اللي في المخزن مكانه. محتاج تأكيد مرتين.</p>' : '') +
       '<input type="file" id="import-file" accept="application/json" hidden />' +
       '<p class="section-note" style="margin:14px 0 0">' + num(state.episodes.length) + ' حلقة · ' + num(state.books.length) + ' كتاب · ' + num(state.tv.length) + ' عمل · ' + num(state.authors.length) + ' مؤلف</p>';
     openSheet('بيانات الدفتر', html);
