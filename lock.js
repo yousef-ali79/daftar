@@ -18,7 +18,7 @@
   var META_ID = 'check';
   var AAD_META = 'daftar-meta';
   var ITER = 100000;
-  var BUILD = 'v36';
+  var BUILD = 'v37';
   var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
 
   /* المخزن مش سِر: بيرجّع شفرة بس، ومن غير المفتاح مفيش حاجة تتقرا.
@@ -228,7 +228,13 @@
   }
 
   function decryptItem(coll, id, payload) {
-    return openSealed(key, itemAad(coll, id), payload).then(function (text) { return JSON.parse(text); });
+    /* atob() بترمي بشكل متزامن لو السجل مش base64 سليم — لازم نرجّع
+       وعد مرفوض بدل ما نكسر سلسلة فتح القفل كلها. */
+    try {
+      return openSealed(key, itemAad(coll, id), payload).then(function (text) { return JSON.parse(text); });
+    } catch (e) {
+      return Promise.reject(e);
+    }
   }
 
   /* ---------- المخزن ---------- */
@@ -422,7 +428,7 @@
     var cols = doc.collections || {};
     var names = Object.keys(cols);
     var chain = Promise.resolve();
-    var total = 0, bad = 0;
+    var total = 0, bad = 0, badIds = [];
 
     names.forEach(function (name) {
       if (name.indexOf('v_') !== 0 || name === META_COLL) return;
@@ -440,7 +446,7 @@
               for (var k in props) if (Object.prototype.hasOwnProperty.call(props, k)) item[k] = props[k];
               out.collections[plain].push(item);
             })
-            .catch(function () { bad++; });
+            .catch(function () { bad++; badIds.push({ coll: name, id: it.id }); });
         });
       });
     });
@@ -448,6 +454,7 @@
     return chain.then(function () {
       if (total > 0 && bad === total) return { ok: false, error: 'key' };
       out.bad = bad;
+      out.badIds = badIds;
       return out;
     });
   }
@@ -496,9 +503,15 @@
           return decryptDoc(doc).then(function (full) {
             var pending = false;
             try { pending = localStorage.getItem('daftar-yousef:pending') === '1'; } catch (e) {}
+            var badIds = (full && full.badIds) || [];
+            rememberList('daftar:skipped', badIds.map(function (b) { return b.coll + '/' + b.id; }));
             /* لو فيه تعديلات مش مرفوعة، منلمسش نسخة الجهاز — التطبيق هيدمجها بنفسه. */
             if (full && full.ok && !pending) cacheState(full.collections);
             loadApp();
+            /* إصلاح السجلات التالفة من النسخة السليمة اللي على الجهاز. */
+            if (badIds.length) {
+              healBroken(badIds).then(function (healed) { rememberList('daftar:healed', healed); });
+            }
           });
         });
       })
@@ -535,6 +548,45 @@
           showLock('مش قادر أوصل للمخزن. جرّب تحديث الصفحة.', true);
         });
       });
+  }
+
+  /* سجل تالف واحد مايوقفش الفتح. ولو عندنا نسخة سليمة على الجهاز،
+     بنعيد تشفيره ونكتبه فوق السجل التالف من غير تدخّل. */
+  function healBroken(badIds) {
+    if (!badIds || !badIds.length) return Promise.resolve([]);
+    var st = null;
+    try { st = JSON.parse(localStorage.getItem(APP_STATE) || 'null'); } catch (e) {}
+    var wire = [], healed = [];
+    badIds.forEach(function (b) {
+      var plain = b.coll.indexOf('v_') === 0 ? b.coll.slice(2) : b.coll;
+      var list = (st && st[plain]) || [];
+      var item = null;
+      for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === b.id) { item = list[i]; break; }
+      if (!item) return;
+      var props = {};
+      for (var k in item) if (k !== 'id' && Object.prototype.hasOwnProperty.call(item, k)) props[k] = item[k];
+      wire.push({ coll: b.coll, id: b.id, props: props });
+    });
+    if (!wire.length) return Promise.resolve([]);
+    var chain = Promise.resolve();
+    var out = [];
+    wire.forEach(function (w) {
+      chain = chain.then(function () {
+        return encryptItem(w.coll, w.id, w.props).then(function (enc) {
+          out.push({ op: 'update', c: w.coll, id: w.id, props: { enc: enc } });
+          healed.push(w.coll + '/' + w.id);
+        }).catch(function () {});
+      });
+    });
+    return chain.then(function () {
+      if (!out.length) return [];
+      return rawFetch(storeUrl(cred, out)).then(function (r) { return r.json(); })
+        .then(function () { return healed; }).catch(function () { return []; });
+    });
+  }
+
+  function rememberList(key, arr) {
+    try { localStorage.setItem(key, JSON.stringify(arr || [])); } catch (e) {}
   }
 
   /* أول ما النت يرجع: نتأكد من المفتاح على بيانات حقيقية، وبعدها نوصّل
@@ -622,7 +674,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=36';
+    s.src = './app.js?v=37';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
