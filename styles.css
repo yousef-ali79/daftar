@@ -773,6 +773,23 @@ body {
   background: transparent; color: var(--ink-3); font: inherit; font-size: 11.5px; cursor: pointer;
 }
 .ep-btns { display: inline-flex; gap: 6px; align-items: center; }
+.dots { width: 30px; height: 30px; border-radius: 999px; border: 1px solid var(--hairline); background: rgba(255,255,255,.03);
+  color: var(--ink-2); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.dots:hover { color: var(--ink); border-color: var(--hairline-strong); }
+.dots:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.menu-head { margin: 0 0 10px; }
+.menu-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.5; }
+.menu-sub { margin: 4px 0 0; color: var(--ink-3); font-size: 12px; }
+.menu { display: grid; }
+.menu-act { display: flex; align-items: center; gap: 11px; padding: 13px 2px; border: 0;
+  border-top: 1px solid rgba(255,255,255,.07); background: transparent; color: var(--ink);
+  font: inherit; font-size: 14px; text-align: start; cursor: pointer; width: 100%; }
+.menu-act:first-child { border-top: 0; }
+.menu-act:active { opacity: .72; }
+.menu-ic { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center;
+  background: rgba(255,255,255,.05); color: var(--ink-2); }
+.menu-danger { color: #ff9a7a; }
+.menu-danger .menu-ic { color: #ff9a7a; background: rgba(255,120,90,.12); }
 .btn-edit { color: var(--ink-2); }
 .btn-mini:hover { color: var(--ink); border-color: var(--hairline-strong); }
 .btn-mini:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }

@@ -530,10 +530,9 @@
               (has(e.note) ? noteLine('episode', e) : '') +
               '</span><span class="ep-side">' + (Number(e.rating) ? stars(e.rating) : '<span class="badge">بدون تقييم</span>') +
               (!has(e.end) ? '<span class="badge badge-open">مكمل</span>' : '') +
-              '<span class="ep-btns">' +
-              '<button class="btn-mini btn-edit" data-ep-edit="' + esc(e.id) + '">تعديل</button>' +
-              '<button class="btn-mini btn-note" data-note="episode:' + esc(e.id) + '">' + (has(e.note) ? 'الملاحظة' : 'ملاحظة') + '</button>' +
-              '</span></span></li>';
+              '<button class="dots" data-more="episode:' + esc(e.id) + '" aria-label="أوامر الحلقة" aria-haspopup="dialog">' +
+              '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>' +
+              '</span></li>';
           }).join('') + '</ul>';
         } else {
           html += '<p class="section-note">لسه مفيش حلقات للبودكاست ده.</p>';
@@ -634,8 +633,8 @@
         '<div class="tile-foot">' + (Number(b.rating) ? stars(b.rating) : '<span class="badge">بدون تقييم</span>') +
         '<span style="display:flex;align-items:center;gap:8px">' +
         (has(b.end) ? '<span class="badge">' + esc(date(b.end)) + '</span>' : '<span class="badge badge-open">' + (d ? 'مكمل' : 'لسه') + '</span>') +
-        '<button class="btn-mini btn-edit" data-edit="book:' + esc(b.id) + '">تعديل</button>' +
-        '<button class="btn-mini btn-note" data-note="book:' + esc(b.id) + '">' + (has(b.note) ? 'الملاحظة' : 'ملاحظة') + '</button></span>' +
+        '<button class="dots" data-more="book:' + esc(b.id) + '" aria-label="أوامر الكتاب" aria-haspopup="dialog">' +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button></span>' +
         '</div></article>';
     });
     html += '</div>';
@@ -682,7 +681,8 @@
         (tags.length ? '<div class="tile-tags" style="margin-top:9px">' + tags.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' : '') +
         '<div class="tile-foot">' + (Number(t.rating) ? stars(t.rating) : '<span class="badge">بدون تقييم</span>') +
         (has(t.end) ? '<span class="badge">' + esc(date(t.end)) + '</span>' : '<span class="badge badge-open">مكمل</span>') +
-        '<button class="btn-mini btn-edit" data-edit="tv:' + esc(t.id) + '">تعديل</button>' +
+        '<button class="dots" data-more="tv:' + esc(t.id) + '" aria-label="أوامر العمل" aria-haspopup="dialog">' +
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>' +
         '</div></article>';
     });
     html += '</div>';
@@ -733,8 +733,8 @@
           html += '<p class="section-note">لسه مفيش كتب مسجلة للمؤلف ده.</p>';
         }
         html += '<div class="row-actions">' +
-          '<button class="btn" data-edit-author="' + esc(a.id) + '">تعديل</button>' +
-          (!a.auto ? '<button class="btn btn-danger" data-del-author="' + esc(a.id) + '">حذف</button>' : '') +
+          '<button class="dots" data-more="author:' + esc(a.id) + '" aria-label="أوامر المؤلف" aria-haspopup="dialog">' +
+          '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></button>' +
           '</div></div>';
       }
       html += '</article>';
@@ -1089,6 +1089,41 @@
     }, 80);
   }
 
+  /* ورقة أوامر الصف: زرار واحد «⋯» بيفتح كل حاجة في مكان واحد. */
+  function openActionsSheet(kind, id) {
+    var item = kind === 'book' ? state.books.filter(function (x) { return x.id === id; })[0]
+      : kind === 'tv' ? state.tv.filter(function (x) { return x.id === id; })[0]
+      : kind === 'author' ? state.authors.filter(function (x) { return x.id === id; })[0]
+      : state.episodes.filter(function (x) { return x.id === id; })[0];
+    if (!item) return;
+    var title = kind === 'book' ? (item.book || 'كتاب') : kind === 'tv' ? (item.title || 'عمل')
+      : kind === 'author' ? (item.name || 'مؤلف') : (item.episode || 'حلقة');
+    var sub = kind === 'book' ? [item.author, item.section].filter(Boolean).join(' · ')
+      : kind === 'tv' ? [item.genre, item.section].filter(Boolean).join(' · ')
+      : kind === 'author' ? (item.nationality || '') : (item.podcast || '');
+    var editLabel = kind === 'book' ? 'تعديل الكتاب' : kind === 'tv' ? 'تعديل العمل' : kind === 'author' ? 'تعديل المؤلف' : 'تعديل الحلقة';
+    var delLabel = kind === 'book' ? 'حذف الكتاب' : kind === 'tv' ? 'حذف العمل' : kind === 'author' ? 'حذف المؤلف' : 'حذف الحلقة';
+    var canDelete = !(kind === 'author' && item.auto);
+    var html = '<div class="menu-head"><p class="menu-title">' + esc(title) + '</p>' +
+      (sub ? '<p class="menu-sub">' + esc(sub) + '</p>' : '') + '</div>' +
+      '<div class="menu">' +
+      '<button class="menu-act" data-more-edit="' + kind + ':' + esc(id) + '">' +
+      '<span class="menu-ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>' +
+      esc(editLabel) + '</button>' +
+      (kind !== 'tv' && kind !== 'author'
+        ? '<button class="menu-act" data-more-note="' + kind + ':' + esc(id) + '">' +
+          '<span class="menu-ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2Z"/></svg></span>' +
+          (has(item.note) ? 'الملاحظة' : 'ملاحظة') + '</button>'
+        : '') +
+      (canDelete
+        ? '<button class="menu-act menu-danger" data-more-del="' + kind + ':' + esc(id) + '">' +
+          '<span class="menu-ic"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></span>' +
+          esc(delLabel) + '</button>'
+        : '') +
+      '</div>';
+    openSheet('أوامر', html);
+  }
+
   function openForm(kind, id) {
     if (kind === 'episode') return openEpisodeForm(id);
     if (kind === 'podcast') return openPodcastForm(null);
@@ -1245,6 +1280,36 @@
     if ((el = t.closest('[data-add-episode]'))) { openEpisodeForm(null, el.getAttribute('data-add-episode')); return; }
 
     if ((el = t.closest('[data-ep-edit]'))) { openEpisodeForm(el.getAttribute('data-ep-edit')); return; }
+
+    if ((el = t.closest('[data-more]'))) {
+      var mk = el.getAttribute('data-more').split(':');
+      openActionsSheet(mk[0], mk.slice(1).join(':'));
+      return;
+    }
+    if ((el = t.closest('[data-more-edit]'))) {
+      var me = el.getAttribute('data-more-edit').split(':');
+      closeSheet();
+      openForm(me[0], me.slice(1).join(':'));
+      return;
+    }
+    if ((el = t.closest('[data-more-note]'))) {
+      var mn = el.getAttribute('data-more-note').split(':');
+      closeSheet();
+      openNoteSheet(mn[0], mn.slice(1).join(':'));
+      return;
+    }
+    if ((el = t.closest('[data-more-del]'))) {
+      var md = el.getAttribute('data-more-del').split(':');
+      var mkind = md[0], mid = md.slice(1).join(':');
+      var coll = mkind === 'book' ? 'books' : mkind === 'tv' ? 'tv' : mkind === 'author' ? 'authors' : 'episodes';
+      var q = mkind === 'book' ? 'أحذف الكتاب ده؟' : mkind === 'tv' ? 'أحذف العمل ده؟' : mkind === 'author' ? 'أحذف المؤلف؟' : 'أحذف الحلقة دي؟';
+      if (confirm(q)) {
+        var sel = '[data-more="' + mkind + ':' + mid + '"]';
+        closeSheet();
+        withAnchor(sel, function () { removeFrom(coll, mid); });
+      }
+      return;
+    }
 
     if ((el = t.closest('[data-note]'))) {
       var nt = el.getAttribute('data-note').split(':');
@@ -1445,6 +1510,32 @@
       setTimeout(go, 3500);
     });
   }
+
+  /* سحب الورقة لتحت بيقفلها — زي أي تطبيق على الآيفون. */
+  (function sheetSwipe() {
+    var el = document.getElementById('sheet');
+    if (!el) return;
+    var startY = null, dy = 0;
+    el.addEventListener('touchstart', function (e) {
+      if (!e.touches || !e.touches[0]) return;
+      startY = e.touches[0].clientY; dy = 0;
+      el.style.transition = 'none';
+    }, { passive: true });
+    el.addEventListener('touchmove', function (e) {
+      if (startY === null || !e.touches || !e.touches[0]) return;
+      dy = Math.max(0, e.touches[0].clientY - startY);
+      el.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: true });
+    el.addEventListener('touchend', function () {
+      if (startY === null) return;
+      var moved = dy;
+      startY = null;
+      el.style.transition = 'transform .18s ease';
+      el.style.transform = '';
+      if (moved > 70) closeSheet();
+      setTimeout(function () { el.style.transition = ''; }, 220);
+    });
+  })();
 
   var dataBtn = document.getElementById('data-menu-btn');
   if (dataBtn) {

@@ -18,7 +18,7 @@
   var META_ID = 'check';
   var AAD_META = 'daftar-meta';
   var ITER = 100000;
-  var BUILD = 'v43';
+  var BUILD = 'v44';
   var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
 
   /* المخزن مش سِر: بيرجّع شفرة بس، ومن غير المفتاح مفيش حاجة تتقرا.
@@ -429,6 +429,7 @@
     var names = Object.keys(cols);
     var chain = Promise.resolve();
     var total = 0, bad = 0, badIds = [];
+    var maps = {};
 
     names.forEach(function (name) {
       if (name.indexOf('v_') !== 0 || name === META_COLL) return;
@@ -436,6 +437,9 @@
       var list = cols[name] || [];
       rememberIds(name, list);
       out.collections[plain] = [];
+      /* نسخ مكررة من نفس الـid؟ بنعرض واحدة بس — الأحدث — عشان القائمة
+         ما تتكررش، والمسح ما ياخدش أربع سطور مع بعض. */
+      maps[plain] = { map: {}, order: [] };
       list.forEach(function (it) {
         if (!it || !it.id || !it.enc) return;
         total++;
@@ -444,7 +448,9 @@
             .then(function (props) {
               var item = { id: it.id };
               for (var k in props) if (Object.prototype.hasOwnProperty.call(props, k)) item[k] = props[k];
-              out.collections[plain].push(item);
+              var m = maps[plain];
+              if (!m.map[it.id]) m.order.push(it.id);
+              m.map[it.id] = item;
             })
             .catch(function () { bad++; badIds.push({ coll: name, id: it.id }); });
         });
@@ -453,6 +459,9 @@
 
     return chain.then(function () {
       if (total > 0 && bad === total) return { ok: false, error: 'key' };
+      Object.keys(maps).forEach(function (plain) {
+        out.collections[plain] = maps[plain].order.map(function (id) { return maps[plain].map[id]; });
+      });
       out.bad = bad;
       out.badIds = badIds;
       return out;
@@ -682,7 +691,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=43';
+    s.src = './app.js?v=44';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
