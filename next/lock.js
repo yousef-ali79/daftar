@@ -465,7 +465,20 @@
       })
       .catch(function () {
         /* المخزن ما وصلش: نعرض آخر نسخة محفوظة بتحذير، وإلا شاشة القفل.
-           عمرنا ما بنعرض دفتر فاضي. */
+           عمرنا ما بنعرض دفتر فاضي.
+           الأهم: نسخة localStorage هي الأحدث دايمًا (بتتكتب مع كل حفظ)،
+           فلازم نستخدمها قبل نسخة IndexedDB — غير كده بنرجع لنسخة أقدم
+           ونضيّع أي تعديل مش مرفوع. */
+        var lsState = null;
+        try { lsState = JSON.parse(localStorage.getItem(APP_STATE) || 'null'); } catch (e) {}
+        var hasLS = lsState && COLLS.some(function (k) { return (lsState[k] || []).length > 0; });
+        if (hasLS) {
+          installShim(cred);
+          window.__STORE = { url: '', token: '' };
+          loadApp(true);
+          startReconnect();
+          return null;
+        }
         return idbGet('state').then(function (cached) {
           var hasCache = cached && COLLS.some(function (k) { return (cached[k] || []).length > 0; });
           if (hasCache) {

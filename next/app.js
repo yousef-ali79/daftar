@@ -114,8 +114,11 @@
     ok: 'محفوظ على كل أجهزتك',
     pushing: 'بيتحفظ…',
     device: 'محفوظ على الجهاز — هيترفع أول ما النت يرجع',
-    failed: 'مش محفوظ على المخزن — النسخة على الجهاز'
+    failed: 'مش محفوظ على المخزن — النسخة على الجهاز',
+    offline: 'مش متصل — النسخة على الجهاز',
+    offlineDirty: 'مش متصل — تعديلاتك على الجهاز وهتترفع لما النت يرجع'
   };
+  function offlineBadge() { setSyncBadge(isDirty() ? BADGE.offlineDirty : BADGE.offline); }
 
   function scheduleRetry() {
     if (retryTimer) return;
@@ -127,7 +130,7 @@
 
   function pushChanges() {
     var cfg = storeCfg();
-    if (!cfg) { setSyncBadge(isDirty() ? BADGE.device : BADGE.ok); scheduleRetry(); return; }
+    if (!cfg) { offlineBadge(); scheduleRetry(); return; }
     var ops = diffOps(lastSynced, state);
     if (!ops.length) { setDirty(false); setSyncBadge(BADGE.ok); return; }
     var batches = [];
@@ -159,7 +162,7 @@
   }
 
   function queueSync() {
-    if (!storeCfg()) { setSyncBadge(BADGE.device); scheduleRetry(); return; }
+    if (!storeCfg()) { offlineBadge(); scheduleRetry(); return; }
     clearTimeout(syncTimer);
     syncTimer = setTimeout(pushChanges, 500);
   }
@@ -179,7 +182,7 @@
 
   function bootSync() {
     var cfg = storeCfg();
-    if (!cfg) { setSyncBadge(isDirty() ? BADGE.device : BADGE.ok); scheduleRetry(); return; }
+    if (!cfg) { offlineBadge(); scheduleRetry(); return; }
     fetch(storeUrl(null), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (doc) {
