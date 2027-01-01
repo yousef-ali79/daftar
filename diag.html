@@ -85,21 +85,61 @@
     });
   }
 
+  /* XMLHttpRequest: بعض المانعات وWebKit بيكسروا fetch بينما XHR بيمشي. */
+  function xhrRun(url) {
+    return new Promise(function (resolve) {
+      var t0 = Date.now();
+      var x = new XMLHttpRequest();
+      var done = false;
+      function finish(rows) { if (done) return; done = true; card('٥) XMLHttpRequest لنفس العنوان', rows); resolve(); }
+      try { x.open('GET', url, true); } catch (e) {
+        finish([['النتيجة', 'فشل في الفتح', 'bad'], ['err.name', (e && e.name) || ''], ['err.message', (e && e.message) || '']]);
+        return;
+      }
+      x.timeout = 20000;
+      x.onload = function () {
+        finish([
+          ['النتيجة', 'رد وصل', 'ok'],
+          ['الحالة', String(x.status) + ' ' + (x.statusText || ''), (x.status >= 200 && x.status < 300) ? 'ok' : 'bad'],
+          ['الزمن', (Date.now() - t0) + ' مللي'],
+          ['أول ٦٠ حرف', String(x.responseText || '').slice(0, 60)]
+        ]);
+      };
+      x.onerror = function () {
+        finish([['النتيجة', 'فشل في الشبكة', 'bad'], ['الحالة', String(x.status)], ['الزمن', (Date.now() - t0) + ' مللي']]);
+      };
+      x.ontimeout = function () { finish([['النتيجة', 'انتهى الوقت (20 ثانية)', 'bad']]); };
+      x.onabort = function () { finish([['النتيجة', 'اتلغى', 'bad']]); };
+      try { x.send(); } catch (e) {
+        finish([['النتيجة', 'فشل في الإرسال', 'bad'], ['err.name', (e && e.name) || ''], ['err.message', (e && e.message) || '']]);
+      }
+    });
+  }
+
   function start() {
     out.innerHTML = '';
     var url = STORE + '?t=' + encodeURIComponent(TOKEN) + '&n=' + Date.now();
     var sw = (navigator.serviceWorker && navigator.serviceWorker.controller) ? 'نعم — فيه SW شغال' : 'لأ';
+    var nav = null;
+    try { nav = performance.getEntriesByType('navigation')[0] || null; } catch (e) {}
+    var fromCache = 'مش معروف';
+    if (nav) {
+      if (typeof nav.transferSize === 'number') fromCache = nav.transferSize === 0 ? 'من الكاش (transferSize = 0)' : 'من الشبكة';
+      else if (nav.deliveryType) fromCache = nav.deliveryType;
+    }
     card('الجهاز والصفحة', [
       ['userAgent', navigator.userAgent],
       ['origin', location.origin],
       ['الصفحة', location.href],
       ['service worker', sw],
+      ['الصفحة من', fromCache],
       ['العنوان', url]
     ]);
     run('١) زي التطبيق بالحرف: cache: no-store', url, { cache: 'no-store' })
       .then(function () { return run('٢) mode: cors + cache: no-store', url, { mode: 'cors', cache: 'no-store' }); })
       .then(function () { return run('٣) mode: no-store (خيار مش معروف)', url, { mode: 'no-store' }); })
       .then(function () { return run('٤) من غير أي خيارات', url); })
+      .then(function () { return xhrRun(url); })
       .then(function () {
         var p = document.createElement('p');
         p.className = 'note';
