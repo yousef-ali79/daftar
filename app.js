@@ -530,7 +530,10 @@
               (has(e.note) ? noteLine('episode', e) : '') +
               '</span><span class="ep-side">' + (Number(e.rating) ? stars(e.rating) : '<span class="badge">بدون تقييم</span>') +
               (!has(e.end) ? '<span class="badge badge-open">مكمل</span>' : '') +
-              '<button class="btn-mini btn-note" data-note="episode:' + esc(e.id) + '">' + (has(e.note) ? 'الملاحظة' : 'ملاحظة') + '</button></span></li>';
+              '<span class="ep-btns">' +
+              '<button class="btn-mini btn-edit" data-ep-edit="' + esc(e.id) + '">تعديل</button>' +
+              '<button class="btn-mini btn-note" data-note="episode:' + esc(e.id) + '">' + (has(e.note) ? 'الملاحظة' : 'ملاحظة') + '</button>' +
+              '</span></span></li>';
           }).join('') + '</ul>';
         } else {
           html += '<p class="section-note">لسه مفيش حلقات للبودكاست ده.</p>';
@@ -631,6 +634,7 @@
         '<div class="tile-foot">' + (Number(b.rating) ? stars(b.rating) : '<span class="badge">بدون تقييم</span>') +
         '<span style="display:flex;align-items:center;gap:8px">' +
         (has(b.end) ? '<span class="badge">' + esc(date(b.end)) + '</span>' : '<span class="badge badge-open">' + (d ? 'مكمل' : 'لسه') + '</span>') +
+        '<button class="btn-mini btn-edit" data-edit="book:' + esc(b.id) + '">تعديل</button>' +
         '<button class="btn-mini btn-note" data-note="book:' + esc(b.id) + '">' + (has(b.note) ? 'الملاحظة' : 'ملاحظة') + '</button></span>' +
         '</div></article>';
     });
@@ -678,6 +682,7 @@
         (tags.length ? '<div class="tile-tags" style="margin-top:9px">' + tags.map(function (x) { return '<span class="tag">' + esc(x) + '</span>'; }).join('') + '</div>' : '') +
         '<div class="tile-foot">' + (Number(t.rating) ? stars(t.rating) : '<span class="badge">بدون تقييم</span>') +
         (has(t.end) ? '<span class="badge">' + esc(date(t.end)) + '</span>' : '<span class="badge badge-open">مكمل</span>') +
+        '<button class="btn-mini btn-edit" data-edit="tv:' + esc(t.id) + '">تعديل</button>' +
         '</div></article>';
     });
     html += '</div>';
