@@ -932,8 +932,9 @@
     sheet.hidden = false;
     backdrop.hidden = false;
     document.body.style.overflow = 'hidden';
-    var first = sheetBody.querySelector('input, select, textarea, button');
-    if (first) setTimeout(function () { first.focus(); }, 60);
+    /* بنركّز على الحقول بس — الزرار الأول ما ياخدش حلقة تركيز على الموبايل. */
+    var first = sheetBody.querySelector('input, select, textarea');
+    if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 60);
   }
 
   function closeSheet() {
