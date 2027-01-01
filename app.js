@@ -41,19 +41,30 @@
   if (!state || !Array.isArray(state.episodes)) state = seedState();
 
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); queueSync(); return true; }
+    try { localStorage.setItem(KEY, JSON.stringify(state)); setDirty(true); queueSync(); return true; }
     catch (e) { toast('مش قادر أحفظ على الجهاز'); return false; }
   }
 
   /* ---------- المخزن المشترك (بيشتغل لما يكون فيه رابط) ---------- */
 
-  var STORE = (window.__STORE && window.__STORE.url) ? { url: window.__STORE.url, token: window.__STORE.token || '' } : { url: '', token: '' };
+  /* المخزن بيتقرا وقت الحاجة، مش وقت تحميل الصفحة: القفل بيوصّل المخزن
+     بعد ما يتأكد المفتاح، ولو النت رجع بعد ما الصفحة فتحت. */
+  function storeCfg() {
+    var s = window.__STORE;
+    if (s && s.url) return { url: s.url, token: s.token || '' };
+    return null;
+  }
+  var DIRTY = 'daftar-yousef:pending';
+  function isDirty() { try { return localStorage.getItem(DIRTY) === '1'; } catch (e) { return false; } }
+  function setDirty(on) { try { if (on) localStorage.setItem(DIRTY, '1'); else localStorage.removeItem(DIRTY); } catch (e) {} }
   var COLLS = ['episodes', 'podcasts', 'books', 'tv', 'authors'];
   var lastSynced = null;
   var syncTimer = null;
 
   function storeUrl(ops) {
-    var u = STORE.url + '?t=' + encodeURIComponent(STORE.token) + '&n=' + Date.now();
+    var cfg = storeCfg();
+    if (!cfg) return '';
+    var u = cfg.url + '?t=' + encodeURIComponent(cfg.token) + '&n=' + Date.now();
     if (ops) u += '&q=' + encodeURIComponent(JSON.stringify({ ops: ops }));
     return u;
   }
@@ -83,18 +94,45 @@
     return ops;
   }
 
+  /* رسالة صادقة: لو مفيش مخزن، أو الرفع فشل، بنقولها. */
+  function savedToast(base) {
+    if (!storeCfg()) { toast(base + ' على الجهاز — هتترفع أول ما النت يرجع'); return; }
+    toast(base);
+    setTimeout(function () {
+      if (isDirty()) toast('مش اترفع على المخزن — محفوظ على الجهاز');
+    }, 2400);
+  }
+
   function setSyncBadge(text) {
     var el = document.getElementById('sync-state');
     if (el) el.textContent = text;
   }
 
+  /* ---------- المزامنة ---------- */
+
+  var BADGE = {
+    ok: 'محفوظ على كل أجهزتك',
+    pushing: 'بيتحفظ…',
+    device: 'محفوظ على الجهاز — هيترفع أول ما النت يرجع',
+    failed: 'مش محفوظ على المخزن — النسخة على الجهاز'
+  };
+
+  function scheduleRetry() {
+    if (retryTimer) return;
+    retryTimer = setTimeout(function () {
+      retryTimer = null;
+      if (storeCfg()) bootSync(); else scheduleRetry();
+    }, 15000);
+  }
+
   function pushChanges() {
-    if (!STORE.url) return;
+    var cfg = storeCfg();
+    if (!cfg) { setSyncBadge(isDirty() ? BADGE.device : BADGE.ok); scheduleRetry(); return; }
     var ops = diffOps(lastSynced, state);
-    if (!ops.length) { setSyncBadge('محفوظ على كل أجهزتك'); return; }
+    if (!ops.length) { setDirty(false); setSyncBadge(BADGE.ok); return; }
     var batches = [];
     for (var i = 0; i < ops.length; i += 10) batches.push(ops.slice(i, i + 10));
-    setSyncBadge('بيتحفظ…');
+    setSyncBadge(BADGE.pushing);
     var chain = Promise.resolve();
     batches.forEach(function (batch) {
       chain = chain.then(function () {
@@ -108,35 +146,66 @@
     });
     chain
       .then(function () {
+        setDirty(false);
         try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-        setSyncBadge('محفوظ على كل أجهزتك');
+        setSyncBadge(BADGE.ok);
       })
-      .catch(function () { setSyncBadge('مش قادر أوصل للمخزن'); });
+      .catch(function () {
+        /* اللي على الجهاز لسه هو الصح: منمسحوش ومنقولش إنه اتحفظ. */
+        setDirty(true);
+        setSyncBadge(BADGE.failed);
+        scheduleRetry();
+      });
   }
 
   function queueSync() {
-    if (!STORE.url) return;
+    if (!storeCfg()) { setSyncBadge(BADGE.device); scheduleRetry(); return; }
     clearTimeout(syncTimer);
     syncTimer = setTimeout(pushChanges, 500);
   }
 
+  /* الدمج: اللي على الجهاز بيكسب لو فيه تعديلات مش مرفوعة،
+     والباقي من المخزن بيضاف — مفيش استبدال بيمسح شغل. */
+  function mergeState(remote, local) {
+    var out = {};
+    COLLS.forEach(function (k) {
+      var byId = {}, order = [];
+      (local[k] || []).forEach(function (x) { if (x && x.id && !byId[x.id]) { byId[x.id] = x; order.push(x.id); } });
+      (remote[k] || []).forEach(function (x) { if (x && x.id && !byId[x.id]) { byId[x.id] = x; order.push(x.id); } });
+      out[k] = order.map(function (id) { return byId[id]; });
+    });
+    return out;
+  }
+
   function bootSync() {
-    if (!STORE.url) return;
+    var cfg = storeCfg();
+    if (!cfg) { setSyncBadge(isDirty() ? BADGE.device : BADGE.ok); scheduleRetry(); return; }
     fetch(storeUrl(null), { cache: 'no-store' })
       .then(function (r) { return r.json(); })
       .then(function (doc) {
-        if (!doc || !doc.ok) { setSyncBadge('مش قادر أوصل للمخزن'); return; }
+        if (!doc || !doc.ok) { setSyncBadge(BADGE.failed); scheduleRetry(); return; }
         var remote = fromStore(doc);
         var filled = COLLS.some(function (k) { return remote[k].length > 0; });
-        if (!filled) { lastSynced = {}; pushChanges(); return; }
+        if (!filled) { lastSynced = clone(remote); pushChanges(); return; }
+        if (isDirty()) {
+          state = mergeState(remote, state);
+          lastSynced = clone(remote);
+          try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+          render();
+          pushChanges();
+          return;
+        }
         state = remote;
         lastSynced = clone(remote);
         try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
         render();
-        setSyncBadge('محفوظ على كل أجهزتك');
+        setSyncBadge(BADGE.ok);
       })
-      .catch(function () { setSyncBadge('مش قادر أوصل للمخزن'); });
+      .catch(function () { setSyncBadge(BADGE.failed); scheduleRetry(); });
   }
+
+  window.addEventListener('daftar:online', function () { bootSync(); });
+  window.addEventListener('online', function () { if (storeCfg()) bootSync(); });
 
   var ui = {
     tab: 'overview',
@@ -1034,7 +1103,7 @@
     save();
     closeSheet();
     render();
-    toast('تم الحفظ');
+    savedToast('تم الحفظ');
   }
 
   function replaceIn(coll, item) {
@@ -1157,7 +1226,7 @@
       var target = noteTarget(nkind, nid);
       if (target) {
         target.note = box ? box.value.trim() : '';
-        save(); closeSheet(); render(); toast(target.note ? 'الملاحظة اتحفظت' : 'الملاحظة اتفضّت');
+        save(); closeSheet(); render(); savedToast(target.note ? 'الملاحظة اتحفظت' : 'الملاحظة اتفضّت');
       }
       return;
     }

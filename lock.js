@@ -308,7 +308,9 @@
     /* مفيش كتابة من غير مفتاح متأكد: ده اللي بيمنع أي جهاز بمفتاح
        غلط إنه يكتب فوق البيانات. */
     if (q && !verified) {
-      return Promise.resolve(new Response(JSON.stringify({ ok: false, error: 'unverified' }), { status: 200, headers: { 'content-type': 'application/json' } }));
+      /* مفيش كتابة قبل ما المفتاح يتأكد. بنقول للتطبيق «مش متصل» مش «تم»،
+         عشان يفضل محتفظ بالتعديل على الجهاز ويرفعه لما يرجع. */
+      return Promise.resolve(new Response(JSON.stringify({ ok: false, error: 'offline' }), { status: 200, headers: { 'content-type': 'application/json' } }));
     }
 
     if (q) {
@@ -319,6 +321,7 @@
         ops.forEach(function (op) {
           chain = chain.then(function () {
             op.c = 'v_' + op.c;
+            if (op.op === 'add' && seen[op.c] && seen[op.c][op.id]) op.op = 'update';
             if (op.op === 'add' || op.op === 'update') {
               var props = {};
               for (var k in op.props) if (k !== 'id' && Object.prototype.hasOwnProperty.call(op.props, k)) props[k] = op.props[k];
@@ -367,6 +370,16 @@
       });
   }
 
+  /* اللي عرفناه من المخزن آخر مرة: عشان أي 'add' لعنصر موجود يتحوّل
+     لـ'update' بدل ما يكرر السجل. */
+  var seen = {};
+
+  function rememberIds(name, list) {
+    var set = {};
+    (list || []).forEach(function (it) { if (it && it.id) set[it.id] = true; });
+    seen[name] = set;
+  }
+
   function decryptDoc(doc) {
     if (!doc || !doc.ok) return doc;
     var out = { ok: true, seq: Number(doc.seq) || 0, collections: {} };
@@ -379,6 +392,7 @@
       if (name.indexOf('v_') !== 0 || name === META_COLL) return;
       var plain = name.slice(2);
       var list = cols[name] || [];
+      rememberIds(name, list);
       out.collections[plain] = [];
       list.forEach(function (it) {
         if (!it || !it.id || !it.enc) return;
@@ -457,13 +471,42 @@
           if (hasCache) {
             try { localStorage.setItem(APP_STATE, JSON.stringify(cached)); } catch (e) {}
             installShim(cred);
-            window.__STORE = { url: cred.u, token: cred.t || '' };
+            /* مفيش مخزن لحد ما المفتاح يتأكد والنت يرجع. التطبيق بيحفظ على
+               الجهاز ويستنى إشارة 'daftar:online' عشان يرفع. */
+            window.__STORE = { url: '', token: '' };
             loadApp(true);
+            startReconnect();
             return;
           }
           showLock('مش قادر أوصل للمخزن. جرّب تحديث الصفحة.', true);
         });
       });
+  }
+
+  /* أول ما النت يرجع: نتأكد من المفتاح على بيانات حقيقية، وبعدها نوصّل
+     المخزن ونقول للتطبيق يرفع اللي على الجهاز. */
+  function startReconnect() {
+    if (verified) return;
+    var busy = false;
+    function tick() {
+      if (verified || busy) return;
+      busy = true;
+      fetchDoc(cred)
+        .then(function (doc) { return keyWorks(doc).then(function (ok) { return ok ? doc : null; }); })
+        .then(function (doc) {
+          busy = false;
+          if (!doc) { setTimeout(tick, 15000); return; }
+          verified = true;
+          noteSuccess();
+          window.__STORE = { url: cred.u, token: cred.t || '' };
+          var bar = document.getElementById('dfr-offline');
+          if (bar) bar.parentNode && bar.parentNode.removeChild(bar);
+          try { window.dispatchEvent(new Event('daftar:online')); } catch (e) {}
+        })
+        .catch(function () { busy = false; setTimeout(tick, 15000); });
+    }
+    window.addEventListener('online', tick);
+    setTimeout(tick, 15000);
   }
 
   function loadApp(offline) {

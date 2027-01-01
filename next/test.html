@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>اختبار المزامنة</title>
+<link rel="stylesheet" href="./styles.css?v=30">
+</head>
+<body>
+<script>
+(function(){
+  var MOCK_KEY = 'mock:store';
+  var MOCK_URL = 'https://mock.local/store';
+  var PASS = 'testpass';
+  window.__MOCK = { offline: false, calls: [] };
+
+  function readDoc(){
+    try { var d = JSON.parse(localStorage.getItem(MOCK_KEY)||'null'); return d || { ok:true, seq:0, collections:{} }; }
+    catch(e){ return { ok:true, seq:0, collections:{} }; }
+  }
+  function writeDoc(d){ localStorage.setItem(MOCK_KEY, JSON.stringify(d)); }
+  function enc(s){ return new TextEncoder().encode(s); }
+  function b64(buf){ return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); }
+  function deriveKey(pass){
+    return crypto.subtle.digest('SHA-256', enc('daftar-yousef|' + pass)).then(function(digest){
+      var salt = new Uint8Array(digest).slice(0,16);
+      return crypto.subtle.importKey('raw', enc(pass), 'PBKDF2', false, ['deriveKey']).then(function(base){
+        return crypto.subtle.deriveKey({name:'PBKDF2', salt:salt, iterations:100000, hash:'SHA-256'}, base, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+      });
+    });
+  }
+  function seal(k, aad, text){
+    var iv = new Uint8Array(12); crypto.getRandomValues(iv);
+    return crypto.subtle.encrypt({name:'AES-GCM', iv:iv, additionalData: enc(aad)}, k, enc(text)).then(function(ct){
+      var out = new Uint8Array(iv.length + ct.byteLength);
+      out.set(iv,0); out.set(new Uint8Array(ct), iv.length);
+      return b64(out);
+    });
+  }
+  function seedIfEmpty(){
+    var d = readDoc();
+    if (d.collections && Object.keys(d.collections).length) return Promise.resolve(d);
+    return deriveKey(PASS).then(function(k){
+      var props = { podcast:'بودكاست اختبار', episode:'حلقة اختبار', number:'', duration:'١٠ د', start:'', end:'', days:'', note:'', rating:0 };
+      return seal(k, 'v_episodes|ep-test', JSON.stringify(props)).then(function(encStr){
+        var doc = { ok:true, seq:1, collections:{ v_episodes:[ { id:'ep-test', enc: encStr } ] } };
+        writeDoc(doc); return doc;
+      });
+    });
+  }
+  function applyOps(doc, ops){
+    doc.seq = (doc.seq||0)+1;
+    ops.forEach(function(op){
+      if (!op || !op.c) return;
+      var list = doc.collections[op.c] = doc.collections[op.c] || [];
+      var at = -1;
+      for (var i=0;i<list.length;i++) if (list[i] && list[i].id === op.id) { at = i; break; }
+      var props = op.props || {};
+      if (op.op === 'add') { if (at >= 0) list[at] = Object.assign({id:op.id}, props); else list.push(Object.assign({id:op.id}, props)); }
+      else if (op.op === 'update') { if (at >= 0) list[at] = Object.assign(list[at], props); else list.push(Object.assign({id:op.id}, props)); }
+      else if (op.op === 'remove') { doc.collections[op.c] = list.filter(function(x){ return x.id !== op.id; }); }
+    });
+    return doc;
+  }
+
+  var realFetch = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    var url = typeof input === 'string' ? input : (input && input.url);
+    if (!url || url.indexOf(MOCK_URL) !== 0) return realFetch(input, init);
+    window.__MOCK.calls.push(url);
+    if (window.__MOCK.offline) return Promise.reject(new TypeError('Failed to fetch'));
+    return seedIfEmpty().then(function(doc){
+      var u = new URL(url);
+      var q = u.searchParams.get('q');
+      if (q) {
+        doc = applyOps(doc, (JSON.parse(q) || {}).ops || []);
+        writeDoc(doc);
+      }
+      return new Response(JSON.stringify(doc), { status:200, headers:{'content-type':'application/json'} });
+    });
+  };
+
+  window.__TEST = {
+    offline: function(v){ window.__MOCK.offline = !!v; return window.__MOCK.offline; },
+    counts: function(){
+      var d = readDoc(), out = {};
+      Object.keys(d.collections||{}).forEach(function(c){
+        out[c] = {};
+        (d.collections[c]||[]).forEach(function(it){ out[c][it.id] = (out[c][it.id]||0)+1; });
+      });
+      return out;
+    },
+    seq: function(){ return readDoc().seq; },
+    badge: function(){ var e = document.getElementById('sync-state'); return e ? e.textContent.trim() : null; },
+    notes: function(){
+      try { var s = JSON.parse(localStorage.getItem('daftar-yousef:v1')||'{}');
+        return (s.episodes||[]).map(function(e){ return { id:e.id, note:e.note||'' }; }); } catch(e){ return 'err'; }
+    },
+    dirty: function(){ return localStorage.getItem('daftar-yousef:pending') === '1'; },
+    calls: function(){ return window.__MOCK.calls.length; },
+    wipe: function(){ localStorage.clear(); location.reload(); }
+  };
+
+  try { localStorage.setItem('daftar:key', JSON.stringify({ k: PASS, u: MOCK_URL, t: 't' })); } catch(e){}
+})();
+</script>
+<script src="./lock.js?v=30"></script>
+</body>
+</html>
