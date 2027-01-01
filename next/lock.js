@@ -524,7 +524,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=30';
+    s.src = './app.js?v=29';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
