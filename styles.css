@@ -850,5 +850,6 @@ body {
 }
 .note-line.is-open .note-text { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .note-line .note-more { display: block; margin-top: 2px; color: var(--gold); font-size: 11px; opacity: .8; }
+.note-line { transition: color .18s ease, opacity .18s ease; }
 .note-line:hover { color: var(--ink); }
 .note-line:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }

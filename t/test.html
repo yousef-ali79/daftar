@@ -95,11 +95,18 @@
   function seed(){
     var d=readDoc(); if(d.collections && Object.keys(d.collections).length) return Promise.resolve(d);
     return deriveKey(PASS).then(function(k){
+      var many=[]; for(var i=1;i<=12;i++){ many.push({podcast:'بودكاست اختبار',episode:'حلقة رقم '+i,number:'',duration:'١٠ د',start:'',end:'',days:'',note:'',rating:0}); }
       var good={podcast:'بودكاست اختبار',episode:'حلقة سليمة',number:'',duration:'١٠ د',start:'',end:'',days:'',note:'ملاحظة سليمة',rating:0};
       var bad={podcast:'بودكاست طبقات',episode:'حلقة تالفة',number:'',duration:'١٠ د',start:'',end:'',days:'',note:'ملاحظة على السجل التالف',rating:4};
-      return Promise.all([seal(k,'v_episodes|ep-good',JSON.stringify(good)), seal(k,'v_episodes|ep-bad',JSON.stringify(bad))]).then(function(p){
-        var corrupt=p[1].slice(0,p[1].length-1); // drop one char: length % 4 == 3
-        var doc={ok:true,seq:1,collections:{v_episodes:[{id:'ep-good',enc:p[0]},{id:'ep-bad',enc:corrupt}]}};
+      var jobs = many.map(function(it, idx){ return seal(k, 'v_episodes|ep-' + (idx+1), JSON.stringify(it)); });
+      jobs.push(seal(k,'v_episodes|ep-good',JSON.stringify(good)));
+      jobs.push(seal(k,'v_episodes|ep-bad',JSON.stringify(bad)));
+      return Promise.all(jobs).then(function(p){
+        var corrupt=p[13].slice(0,p[13].length-1); // drop one char: length % 4 == 3
+        var recs = many.map(function(it, idx){ return {id:'ep-' + (idx+1), enc:p[idx]}; });
+        recs.push({id:'ep-good',enc:p[12]});
+        recs.push({id:'ep-bad',enc:corrupt});
+        var doc={ok:true,seq:1,collections:{v_episodes:recs}};
         writeDoc(doc); return doc;
       });
     });
@@ -140,6 +147,6 @@
 })();
 </script>
 
-<script src="./lock.js?v=38t"></script>
+<script src="./lock.js?v=39t"></script>
 </body>
 </html>

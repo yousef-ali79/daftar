@@ -800,6 +800,20 @@
     }).join('');
   }
 
+  /* الرسم بيعيد بناء القائمة كلها، وده بيلخبط مكان الوقوف. بنقيس مكان
+     العنصر اللي بنشتغل عليه قبل الرسم وبعدين نرجّع الصفحة لنفس المكان. */
+  function withAnchor(selector, fn) {
+    var a = selector ? document.querySelector(selector) : null;
+    var top = a ? a.getBoundingClientRect().top : null;
+    var y = window.scrollY;
+    fn();
+    if (top === null) { if (Math.abs(window.scrollY - y) > 0.5) window.scrollTo(0, y); return; }
+    var b = document.querySelector(selector);
+    if (!b) return;
+    var d = b.getBoundingClientRect().top - top;
+    if (Math.abs(d) > 0.5) window.scrollTo(0, window.scrollY + d);
+  }
+
   function render() {
     renderTabs();
     var html;
@@ -1103,9 +1117,9 @@
       if (!values.name) { toast('اكتب الاسم'); return; }
       renamePodcast(editingId, values.name);
     }
-    save();
-    closeSheet();
-    render();
+    var keepSel = null;
+    if (kind === 'episode') keepSel = '[data-ep-edit="' + (id || '') + '"]';
+    withAnchor(keepSel, function () { save(); closeSheet(); render(); });
     savedToast('تم الحفظ');
   }
 
@@ -1229,7 +1243,9 @@
       var target = noteTarget(nkind, nid);
       if (target) {
         target.note = box ? box.value.trim() : '';
-        save(); closeSheet(); render(); savedToast(target.note ? 'الملاحظة اتحفظت' : 'الملاحظة اتفضّت');
+        var anchorSel = '[data-note="' + nkind + ':' + nid + '"]';
+        withAnchor(anchorSel, function () { save(); closeSheet(); render(); });
+        savedToast(target.note ? 'الملاحظة اتحفظت' : 'الملاحظة اتفضّت');
       }
       return;
     }
@@ -1237,7 +1253,10 @@
     if ((el = t.closest('[data-note-clear]'))) {
       var nc = el.getAttribute('data-note-clear').split(':');
       var ctarget = noteTarget(nc[0], nc.slice(1).join(':'));
-      if (ctarget) { ctarget.note = ''; save(); closeSheet(); render(); toast('الملاحظة اتمسحت'); }
+      if (ctarget) {
+        withAnchor('[data-note="' + nc[0] + ':' + nc.slice(1).join(':') + '"]', function () { ctarget.note = ''; save(); closeSheet(); render(); });
+        toast('الملاحظة اتمسحت');
+      }
       return;
     }
 
