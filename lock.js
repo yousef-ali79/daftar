@@ -252,18 +252,38 @@
   /* نافذة أطول: Apps Script بعد سكون ممكن ياخد ثواني، والشبكة على الموبايل
      بتسقط أول طلب كتير. بنسجّل سبب آخر فشل عشان يبان للمستخدم. */
   var lastReason = '';
+  function describe(err, c) {
+    var name = (err && err.name) || 'Error';
+    var msg = (err && err.message) || 'unknown';
+    var host = '';
+    try { host = new URL(c.u).host; } catch (e) {}
+    var extra = (c && c.u && c.u !== DEFAULT_STORE.u) ? ' · عنوان قديم' : '';
+    return name + ': ' + msg + (host ? ' · ' + host : '') + extra;
+  }
+
+  /* لو العنوان المحفوظ على الجهاز مش هو عنوان المخزن الحالي (رابط قديم)،
+     وطلب عليه فشل، بنجرب عنوان المخزن الحالي مرة قبل ما نستسلم. */
   function fetchDocRetry(c) {
     var waits = [0, 1500, 4000, 9000];
     var i = 0;
     function attempt() {
       return fetchDoc(c).catch(function (err) {
-        lastReason = (err && err.message) || 'network';
+        lastReason = describe(err, c);
         i++;
         if (i >= waits.length) throw err;
         return new Promise(function (res) { setTimeout(res, waits[i]); }).then(attempt);
       });
     }
-    return attempt();
+    return attempt().catch(function (err) {
+      if (!c || !c.u || c.u === DEFAULT_STORE.u) throw err;
+      var alt = { k: c.k, u: DEFAULT_STORE.u, t: c.t || DEFAULT_STORE.t };
+      return fetchDoc(alt).then(function (doc) {
+        cred = alt;
+        try { saveCred(alt); } catch (e) {}
+        lastReason = '';
+        return doc;
+      });
+    });
   }
 
   function sampleItems(doc, limit) {
@@ -586,7 +606,7 @@
 
   function loadApp(offline) {
     var s = document.createElement('script');
-    s.src = './app.js?v=32';
+    s.src = './app.js?v=33';
     s.onload = function () {
       unlocked = true;
       document.documentElement.classList.remove('locked');
