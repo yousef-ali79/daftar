@@ -815,10 +815,14 @@
       if (Math.abs(d) > 0.5) window.scrollTo(0, window.scrollY + d);
     }
     fix();
-    /* سطر الملاحظة بيتضاف بعد الرسم، فبنعيد الضبط في الفريم اللي بعده. */
+    /* سطر الملاحظة وإغلاق الورقة بيتأخروا عن الرسم، فبنعيد الضبط كذا مرة
+       لحد ما الصفحة تسكن — بدون أي حركة ناعمة، عشان مفيش انزلاق. */
     if (window.requestAnimationFrame) {
       requestAnimationFrame(function () { fix(); requestAnimationFrame(fix); });
     }
+    setTimeout(fix, 120);
+    setTimeout(fix, 300);
+    setTimeout(fix, 650);
   }
 
   function render() {
